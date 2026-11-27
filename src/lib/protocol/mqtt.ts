@@ -63,6 +63,10 @@ class MQTTClient extends BaseClient {
     destroying: boolean;
     /** The mqtt-connection wrapper around the stream (assigned in `start()`, called from the ctor). */
     client!: Connection;
+    /** Resolve callback for waiting until real IP is received via iobroker-init/rpc (range extender support). */
+    private pendingIpFromRpcResolve: (() => void) | null;
+    /** Remote IP address of the TCP connection this MQTT client arrived on. */
+    connectIp: string | undefined;
 
     constructor(adapter: ShellyAdapter, objectHelper: ObjectHelper, eventEmitter: EventEmitter, stream: net.Socket) {
         super('mqtt', adapter, objectHelper, eventEmitter);
@@ -78,6 +82,8 @@ class MQTTClient extends BaseClient {
         this.commandQueue = []; // queue for commands to the device during initialization (mqtt prefix unknown)
         this.processingQueue = false; // flag to indicate queue processing is in progress
         this.destroying = false; // flag to prevent new packets from being queued during destruction
+        this.pendingIpFromRpcResolve = null;
+        this.connectIp = undefined;
 
         this.start();
     }
@@ -166,6 +172,67 @@ class MQTTClient extends BaseClient {
 
     getMqttPrefix(): string {
         return this.mqttprefix ?? '';
+    }
+
+    /**
+     * A Gen 2+ device connected through a range extender is reachable at the extender's
+     * address and a mapped port only. Ask every extender candidate that shares the remote
+     * address for its AP clients and find the entry whose IP matches the device's own IP.
+     *
+     * Uses `this.connectIp` (the TCP remote address of this device's MQTT connection) to
+     * identify range extender candidates: another Gen2+ device whose own IP equals the
+     * remote address this connection arrived from is a potential extender.
+     *
+     * @param deviceIp the device's own IP address (from Shelly.GetDeviceInfo)
+     * @returns whether an endpoint was found
+     */
+    async setRangeExtenderHttpEndpoint(deviceIp: string): Promise<boolean> {
+        if (this.getDeviceGen() < 2) {
+            this.adapter.log.debug(
+                `[MQTT] executing setRangeExtenderHttpEndpoint for deviceIp ${deviceIp} - ignored for gen 1 device`,
+            );
+            return false;
+        }
+
+        const remoteIp = this.connectIp;
+        if (!remoteIp) {
+            this.adapter.log.debug(
+                `[MQTT] executing setRangeExtenderHttpEndpoint for deviceIp ${deviceIp} - no remoteIp defined`,
+            );
+            return false;
+        }
+
+        this.adapter.log.debug(
+            `[MQTT] executing setRangeExtenderHttpEndpoint for remoteIp ${remoteIp} / deviceIp ${deviceIp} }`,
+        );
+
+        const clients = MQTTClient.clientlist ?? {};
+        for (const clientId in clients) {
+            const client = clients[clientId];
+            if (!client || client === this || client.getDeviceGen() < 2 || client.getIP() !== remoteIp) {
+                continue;
+            }
+
+            try {
+                const body = await client.requestAsync('/rpc/WiFi.ListAPClients');
+                const apClients = JSON.parse(body)?.ap_clients ?? [];
+                const apClient = apClients.find((entry: { ip?: string; mport?: number }) => entry?.ip === deviceIp);
+
+                if (apClient?.mport > 0) {
+                    await this.setHttpEndpoint(`${remoteIp}:${apClient.mport}`, `range extender ${client.getId()}`);
+                    this.adapter.log.info(
+                        `[MQTT] Device ${this.getId()} uses range extender ${client.getId()} via ${this.getHttpEndpoint()}`,
+                    );
+                    return true;
+                }
+            } catch (err) {
+                this.adapter.log.debug(
+                    `[MQTT] Unable to check range extender clients of ${client.getLogInfo()} for ${this.getLogInfo()}: ${err}`,
+                );
+            }
+        }
+
+        return false;
     }
 
     replacePrefixIn(topic: string): string {
@@ -285,9 +352,32 @@ class MQTTClient extends BaseClient {
 
                         // Update IP address
                         const ip = payloadObj?.result?.eth?.ip || payloadObj?.result?.wifi?.sta_ip;
-                        if (ip && ip !== this.getIP()) {
-                            await this.setIP(ip, `Gen 2+ ${INIT_SRC}/rpc`);
+                        this.adapter.log.debug(
+                            `[MQTT] ${this.getLogInfo()} - topic: ${packet.topic} - setting ip address (ip: ${ip}, connectIp: ${this.connectIp})`,
+                        );
+                        this.adapter.log.silly(`[MQTT] ${this.getLogInfo()} - ${JSON.stringify(payloadObj.result)})`);
+                        if (ip) {
+                            // Skip writing the default endpoint (ip:80) here because we may need
+                            // to use the range extender's endpoint instead - set it only once below.
+                            await this.setIP(ip, `Gen 2+ ${INIT_SRC}/rpc`, true);
+
+                            let rangeExtenderFound = false;
+                            if (this.connectIp && !this.connectIp.endsWith('.1') && ip !== this.connectIp) {
+                                // TODO: remove workaround to skip in Docker env
+                                rangeExtenderFound = await this.setRangeExtenderHttpEndpoint(ip);
+                            }
+
+                            if (!rangeExtenderFound) {
+                                await this.setHttpEndpoint(`${ip}:80`, `Gen 2+ ${INIT_SRC}/rpc`);
+                            }
+
                             await this.adapter.deviceStatusUpdate(this.getDeviceId(), true); // Device online
+                        }
+
+                        // Unblock httpIoBrokerState() which waits for the real IP
+                        if (ip && this.pendingIpFromRpcResolve) {
+                            this.pendingIpFromRpcResolve();
+                            this.pendingIpFromRpcResolve = null;
                         }
 
                         // Device Mode information (new)
@@ -335,26 +425,6 @@ class MQTTClient extends BaseClient {
                     } catch (err) {
                         this.adapter.log.debug(
                             `[MQTT] Error parsing event: ${this.getLogInfo()} - topic: ${packet.topic}, error: ${err}`,
-                        );
-                    }
-                }
-
-                // Update IP address from the status notifications (e.g. after an IP change behind a range extender)
-                if (
-                    packet.topic === `${this.getMqttPrefix()}/status/wifi` ||
-                    packet.topic === `${this.getMqttPrefix()}/status/eth`
-                ) {
-                    try {
-                        const payloadObj = JSON.parse(packet.payload.toString());
-
-                        const ip = payloadObj?.sta_ip || payloadObj?.ip;
-                        if (ip && ip !== this.getIP()) {
-                            await this.setIP(ip, `Gen 2+ ${packet.topic}`);
-                            await this.adapter.deviceStatusUpdate(this.getDeviceId(), true); // Device online
-                        }
-                    } catch (err) {
-                        this.adapter.log.debug(
-                            `[MQTT] Error parsing network status: ${this.getLogInfo()} - topic: ${packet.topic}, error: ${err}`,
                         );
                     }
                 }
@@ -446,6 +516,9 @@ class MQTTClient extends BaseClient {
             this.adapter.log.debug(
                 `[MQTT] Destroying ${this.getLogInfo()} - replaced by a newer connection, keeping online state`,
             );
+        } else {
+            // Update MQTT connection state before super.destroy() triggers deviceStatusUpdate(false)
+            void this.adapter.mqttConnectionUpdate(this.getDeviceId(), false);
         }
 
         super.destroy(!isReplaced);
@@ -465,6 +538,7 @@ class MQTTClient extends BaseClient {
         this.publishQueue = [];
         this.commandQueue = [];
         this.processingQueue = false;
+        this.connectIp = undefined;
 
         if (this.client) {
             this.client.removeAllListeners();
@@ -811,6 +885,7 @@ class MQTTClient extends BaseClient {
                     MQTTClient._registerRun(this);
 
                     const ip = this.stream?.remoteAddress ?? null;
+                    this.connectIp = ip ?? undefined;
 
                     this.adapter.log.info(`[MQTT] Device with client id "${packet.clientId}" connected from ${ip}`);
                     this.initializing = true;
@@ -862,7 +937,11 @@ class MQTTClient extends BaseClient {
                     }
 
                     this.adapter.log.silly(`[MQTT] Client id "${packet.clientId}" setting ip`);
-                    if (ip && !String(ip).endsWith('.1')) {
+                    if (this.getDeviceGen() >= 2) {
+                        // For Gen 2+ devices the real IP is confirmed via iobroker-init/rpc below.
+                        // Using the MQTT remote IP here would set a wrong endpoint for relayed devices.
+                        await this.initIPFromState();
+                    } else if (ip && !String(ip).endsWith('.1')) {
                         // TODO: remove workaround to skip in Docker env
                         await this.setIP(ip, 'MQTT connect');
                     } else {
@@ -870,7 +949,53 @@ class MQTTClient extends BaseClient {
                     }
 
                     this.adapter.log.silly(`[MQTT] Client id "${packet.clientId}" updating device status`);
+                    await this.adapter.mqttConnectionUpdate(this.getDeviceId(), true, ip ?? undefined); // MQTT connected
                     await this.adapter.deviceStatusUpdate(this.getDeviceId(), true); // Device online
+
+                    // For Gen 2+ devices: query real IP via MQTT before HTTP calls.
+                    // Required for devices connected via range extender, where the MQTT remote IP is the
+                    // range extender's IP rather than the device's own IP.
+                    if (this.getDeviceGen() >= 2 && this.getMqttPrefix()) {
+                        this.adapter.log.silly(
+                            `[MQTT] Client id "${packet.clientId}" retrieving device mode information (Gen 2+)`,
+                        );
+                        try {
+                            // Ask for more information (like IP address)
+                            this.publishStateValue(
+                                '<mqttprefix>/rpc',
+                                JSON.stringify({
+                                    id: this.getNextMsgId(),
+                                    src: INIT_SRC,
+                                    method: 'Shelly.GetDeviceInfo',
+                                    params: { ident: true },
+                                }),
+                            );
+
+                            this.publishStateValue(
+                                '<mqttprefix>/rpc',
+                                JSON.stringify({
+                                    id: this.getNextMsgId(),
+                                    src: INIT_SRC,
+                                    method: 'Shelly.GetStatus',
+                                }),
+                            );
+
+                            this.publishStateValue('<mqttprefix>/command', 'status_update');
+
+                            // Wait until iobroker-init/rpc response with real IP arrives (or 5s timeout)
+                            await Promise.race([
+                                new Promise<void>(resolve => {
+                                    this.pendingIpFromRpcResolve = resolve;
+                                }),
+                                new Promise<void>(resolve => setTimeout(resolve, 5000)),
+                            ]);
+                            this.pendingIpFromRpcResolve = null;
+                        } catch (err) {
+                            this.adapter.log.debug(
+                                `[MQTT] Client communication error (publish): "${packet.clientId}" - error: ${err}`,
+                            );
+                        }
+                    }
 
                     this.adapter.log.silly(`[MQTT] Client id "${packet.clientId}" setting http states`);
                     await this.httpIoBrokerState();
@@ -895,11 +1020,9 @@ class MQTTClient extends BaseClient {
                     try {
                         //this.client.connack({ returnCode: 0 });
 
-                        // Device Mode information (request)
-                        if (this.getDeviceGen() >= 2) {
-                            this.adapter.log.silly(
-                                `[MQTT] Client id "${packet.clientId}" retrieving device mode information (Gen 2+)`,
-                            );
+                        // Device Mode information (request) - only for Gen 2+ devices without mqttprefix
+                        // (devices with mqttprefix already published these requests above before httpIoBrokerState)
+                        if (this.getDeviceGen() >= 2 && !this.getMqttPrefix()) {
                             try {
                                 // Ask for more information (like IP address)
                                 this.publishStateValue(
@@ -1286,6 +1409,19 @@ class ExternalMQTTDeviceClient extends MQTTClient {
     initialized = false;
     /** Last online state reported via the broker (online topic / last will) */
     brokerOnline: boolean | undefined;
+
+    /**
+     * Updates the connection state of the device on the broker (Mqtt.connected and online)
+     *
+     * @param online - device is connected to the broker
+     */
+    async setBrokerOnline(online: boolean | undefined): Promise<void> {
+        this.brokerOnline = online;
+        await this.adapter.mqttConnectionUpdate(this.getDeviceId(), !!online);
+        if (online) {
+            await this.adapter.deviceStatusUpdate(this.getDeviceId(), true);
+        }
+    }
     /** The HTTP polling (httpIoBrokerState) is running */
     private httpPolling = false;
     /** Waits for the first answer to an RPC request, to warn if the device does not answer via MQTT */
@@ -1423,7 +1559,7 @@ class ExternalMQTTDeviceClient extends MQTTClient {
 
             // The online state might have been received before the device objects existed
             if (this.brokerOnline !== undefined) {
-                await this.adapter.deviceStatusUpdate(this.getDeviceId(), this.brokerOnline);
+                await this.setBrokerOnline(this.brokerOnline);
             }
 
             this.initialized = true;
@@ -1645,8 +1781,7 @@ export class MQTTServerExternal extends BaseServer {
                 this.adapter.log.warn('[MQTT External] Connection to external MQTT broker closed');
                 // Without the broker, the devices cannot be reached anymore
                 for (const client of this.deviceClients.values()) {
-                    client.brokerOnline = undefined;
-                    void this.adapter.deviceStatusUpdate(client.getDeviceId(), false);
+                    void client.setBrokerOnline(undefined);
                 }
             }
         });
@@ -1814,8 +1949,7 @@ export class MQTTServerExternal extends BaseServer {
         if (isOnlineTopic) {
             const online = isOnlinePayload(payload);
             const wasOffline = client.brokerOnline === false;
-            client.brokerOnline = online;
-            await this.adapter.deviceStatusUpdate(client.getDeviceId(), online);
+            await client.setBrokerOnline(online);
 
             if (online && wasOffline && client.initialized) {
                 this.adapter.log.debug(`[MQTT External] ${client.getLogInfo()} is online again - requesting status`);
@@ -1823,8 +1957,7 @@ export class MQTTServerExternal extends BaseServer {
             }
         } else if (!retained && client.brokerOnline !== true) {
             // A live message - the device is connected to the broker
-            client.brokerOnline = true;
-            await this.adapter.deviceStatusUpdate(client.getDeviceId(), true);
+            await client.setBrokerOnline(true);
         }
 
         await client.handleMessage(topic, payload);
@@ -1879,8 +2012,7 @@ export class MQTTServerExternal extends BaseServer {
             if (typeof announce?.id === 'string' && isShellyDeviceSegment(announce.id)) {
                 const client = this.getOrCreateClient(announce.id);
                 if (client.brokerOnline !== true) {
-                    client.brokerOnline = true;
-                    await this.adapter.deviceStatusUpdate(client.getDeviceId(), true);
+                    await client.setBrokerOnline(true);
                 }
                 await client.handleMessage(topic, payload);
                 client.startHttpPolling();

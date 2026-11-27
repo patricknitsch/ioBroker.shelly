@@ -35,6 +35,7 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.shelly1pmg4 = void 0;
 const shellyHelperGen2 = __importStar(require("../gen2-helper"));
+const shellyHotfixesGen2 = __importStar(require("../gen2-hotfixes"));
 /**
  * Shelly 1 PM Gen 4 / shelly1pmg4
  *
@@ -45,4 +46,7 @@ exports.shelly1pmg4 = shelly1pmg4;
 shellyHelperGen2.addSwitch(shelly1pmg4, 0, true);
 shellyHelperGen2.addInput(shelly1pmg4, 0);
 shellyHelperGen2.addPlusAddon(shelly1pmg4);
+// Firmware bug: the switch output is reported outdated/inverted on the status topic
+// right after a change (see issue #1706). Derive it from the NotifyStatus message instead.
+shellyHotfixesGen2.fixMqttOutdatedSwitchStatus(shelly1pmg4, 0);
 //# sourceMappingURL=shelly1pmg4.js.map

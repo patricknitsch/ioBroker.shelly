@@ -15,7 +15,7 @@
 ![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/iobroker-community-adapters/iobroker.shelly/test-and-release.yml?branch=master&logo=github&style=flat-square)
 
 > [!IMPORTANT]
-> This adapter cannot be installed from github
+> This adapter cannot be installed from GitHub. Install it from the adapter list in ioBroker Admin.
 
 ## Sentry
 
@@ -39,7 +39,7 @@ It uses the default Shelly firmware (no flashing of firmware needed!). You will 
 
 ## Supported devices
 
-Note that devices connected using **Shellies Range Extender** functionality are **not supported**.  
+Note that Gen 1 devices connected using **Shellies Range Extender** functionality are **not supported**. Gen 2+ devices behind a range extender are reached over the port the extender maps for them.  
 Please connect your devices directly to your (W)LAN and use a classic WLAN Repeater if required.
 
 ### Generation 1 (Gen 1)
@@ -237,17 +237,29 @@ See [documentation (en)](https://github.com/iobroker-community-adapters/ioBroker
 <!--
   Placeholder for the next version (at the beginning of the line):
   ### **WORK IN PROGRESS**
+
 -->
 ### **WORK IN PROGRESS**
-- (mcm1957) Extended WiFi states for Gen2+ devices: all WiFi.GetConfig fields (AP, station, fallback station, roaming) are now available as individual states
-- (mcm1957) Added WiFi.GetStatus states (current IP, connection status, SSID, BSSID, channel, RSSI, AP client count) updated via MQTT notifications with HTTP polling as fallback
-- (mcm1957) Added dynamic AP client states (apClients.{mac}.*) updated each poll cycle via WiFi.ListAPClients
 - (patricknitsch) Added support for an external MQTT broker (client mode): instead of starting the internal broker, the adapter can connect to an existing MQTT broker (e.g. Mosquitto). Select the new option "MQTT mode" in the MQTT settings. Devices with the default topic prefix and with a folder in front of it (e.g. `shelly/<prefix>`) are supported.
-- (patricknitsch) Improved support for devices behind a Shelly range extender: RSSI and uptime are also updated via MQTT, the IP address is taken from the network status, a reconnect does not set the device offline anymore and the TCP online check is skipped for devices connected via MQTT.
+- (patricknitsch) Devices behind a Shelly range extender: RSSI and uptime are also updated via MQTT and a reconnect of the same device does not set it offline anymore
 - (patricknitsch) **ADAPTER MEETS ioBroker SECRETS**: The central credentials of the Admin settings (Admin 8 and newer) can now be used for the MQTT and HTTP user credentials (credential "Login & password").
 - (patricknitsch) The device name of Gen2+ devices is also taken via MQTT, so devices behind a Shelly range extender show their name instead of "Device ...". A name changed in ioBroker is now confirmed for these devices as well.
 - (patricknitsch) External MQTT broker: a warning is logged if a device does not answer requests via MQTT (e.g. "RPC over MQTT" disabled on the device).
 - (patricknitsch) External MQTT broker: devices with a folder in front of the topic prefix (e.g. `shelly/`) answer below this folder, so name, firmware and model are also received if the broker only allows the devices to publish below their folder.
+
+### 12.2.0-alpha.7 (2026-11-26)
+
+- (@GermanBluefox) Fixed high CPU load / MQTT reconnect storm with many devices caused by deleteOldStates() (#1727)
+- (mcm1957) Added new state `mqtt.ip` to show the IP address the device has connected from
+- (typhosj) Added support for shelly range extender (Gen 2+ only)
+- (mcm1957) Added support for Gen2+ devices connected through a Shelly Range Extender; added new states `ip` (real device IP) and `relayed` (true if behind a range extender); `hostname` state now always includes the port
+- (mcm1957) Fixed stale/inverted switch status after MQTT command for Shelly 1PM Gen4 and 1PM Mini Gen4 (refers to #1706)
+- (mcm1957) Added MQTT.connected state for Gen1/Gen2+ devices; online state for MQTT devices now requires both HTTP reachability and an active MQTT connection
+- (mcm1957) Added dynamic AP client states (apClients.{mac}.*) updated each poll cycle via WiFi.ListAPClients
+- (mcm1957) Extended device info states: added originalId, matter, provision, profile, discoverable from Shelly.GetDeviceInfo; versionShort now uses the ver field directly
+- (mcm1957) Extended WiFi states for Gen2+ devices: all WiFi.GetConfig fields (AP, station, fallback station, roaming) are now available as individual states
+- (mcm1957) Limit timezone difference messages to one message per connection (if enabled at all)
+- (mcm1957) dependencies have been updated
 
 ### 12.1.2 (2026-11-13)
 
@@ -308,16 +320,6 @@ See [documentation (en)](https://github.com/iobroker-community-adapters/ioBroker
 - (@floze-the-genius) Corrected roles for Gen 2+ input states. [#1498]
 - (@GermanBluefox) Added option to ignore the timezone mismatch message (device timezone differs from the ioBroker host timezone).
 - (mcm1957) dependencies have been updated
-
-### 11.0.0 (2026-07-03)
-- (@klein0r) Updated ble script (v1.3) for Shelly firmware > 2.0
-- (@GermanBluefox) Added firmware update available indicator for devices supporting this feature.
-- (@copilot) Added Shelly Dimmer 0/1-10V PM Gen4 (shelly0110dimg4).
-- (@copilot) Added HiluX DS8 by Shelly (hiluxds8)
-- (@copilot) Added Shelly EM Gen4 (shellyemg4)
-- (@mcm1957) Adapter requires node.js >= 22, js-controller >= 6.0.11 and admin >= 7.8.23 now.
-- (@GermanBluefox) Device manager has been added providing info and control of devices and provisioning.
-- (@mcm1957) IMPORTANT: Please read the changelog at README.md listing more information.
 
 [Older changelogs can be found there](CHANGELOG_OLD.md)
 

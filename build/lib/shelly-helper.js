@@ -33,7 +33,9 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.RELAYED_VPN = exports.RELAYED_RANGE_EXTENDER = exports.RELAYED_NONE = void 0;
 exports.getIcon = getIcon;
+exports.parseHostnameWithPort = parseHostnameWithPort;
 exports.celsiusToFahrenheit = celsiusToFahrenheit;
 exports.fahrenheitToCelsius = fahrenheitToCelsius;
 exports.setDeviceName = setDeviceName;
@@ -59,6 +61,9 @@ exports.getRGBW = getRGBW;
 exports.getState = getState;
 exports.updateWifiApClients = updateWifiApClients;
 const colorconv = __importStar(require("./colorconv"));
+exports.RELAYED_NONE = 0;
+exports.RELAYED_RANGE_EXTENDER = 1;
+exports.RELAYED_VPN = 2;
 /** Base64-encoded SVG icons (Font Awesome) used for generated states in the admin UI. */
 const icons = {
     // https://fontawesome.com/icons/file-signature?s=solid&f=classic
@@ -458,16 +463,16 @@ async function getState(self, id) {
 async function updateWifiApClients(self, value) {
     const deviceId = self.getDeviceId();
     if (!deviceId || !value) {
-        return undefined;
+        return 0;
     }
     let parsed;
     try {
         parsed = JSON.parse(value);
     }
     catch {
-        return undefined;
+        return 0;
     }
-    const clients = parsed.ap_clients ?? [];
+    const clients = parsed?.ap_clients ?? [];
     const currentMacs = new Set();
     // Ensure apClients channel exists
     await self.adapter.setObjectNotExistsAsync(`${deviceId}.apClients`, {
@@ -510,7 +515,7 @@ async function updateWifiApClients(self, value) {
                 common,
                 native: {},
             });
-            await self.adapter.setStateAsync(stateId, { val, ack: true });
+            await self.adapter.setState(stateId, { val, ack: true });
         }
     }
     // Mark clients no longer present as disconnected
@@ -521,10 +526,31 @@ async function updateWifiApClients(self, value) {
         if (obj?.type === 'channel' && fullId.startsWith(prefix)) {
             const mac = fullId.slice(prefix.length);
             if (!mac.includes('.') && !currentMacs.has(mac)) {
-                await self.adapter.setStateAsync(`${deviceId}.apClients.${mac}.connected`, { val: false, ack: true });
+                await self.adapter.setState(`${deviceId}.apClients.${mac}.connected`, { val: false, ack: true });
             }
         }
     }
     return clients.length;
+}
+/**
+ * Splits a hostname state value into host and port. A device behind a range extender
+ * is stored as "address:port", everything else answers on port 80.
+ *
+ * @param hostname value of the hostname state
+ */
+function parseHostnameWithPort(hostname) {
+    try {
+        const url = new URL(`http://${hostname}`);
+        return {
+            hostname: url.hostname,
+            port: Number(url.port) || 80,
+        };
+    }
+    catch {
+        return {
+            hostname,
+            port: 80,
+        };
+    }
 }
 //# sourceMappingURL=shelly-helper.js.map

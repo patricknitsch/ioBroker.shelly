@@ -23,7 +23,7 @@ The adapter supports two MQTT modes (setting **MQTT mode** in the **MQTT Setting
 Questions? Check the [FAQ](faq.md) section first!
 
 >[!IMPORTANT]
->Devices which are connected via NAT (e.g. most VPNs or the Shelly range extender) are not reachable via HTTP from ioBroker. The MQTT connection works (states, commands, RSSI, uptime and online state are updated via MQTT), but all functions which require HTTP (e.g. polled settings, firmware updates, script download) are not available for these devices.
+>Gen2+ devices connected through a Shelly range extender are supported: with the internal MQTT broker, the adapter detects the range extender and reaches the device via HTTP through the port forwarding of the extender (states `ip`, `relayed` and `hostname`). Devices which are connected via other kinds of NAT (e.g. most VPNs) are not reachable via HTTP from ioBroker. The MQTT connection works (states, commands, RSSI, uptime, device name and online state are updated via MQTT), but all functions which require HTTP (e.g. polled settings, firmware updates, script download) are not available for these devices.
 
 ### Configuration
 

@@ -23,7 +23,7 @@ Der Adapter unterstützt zwei MQTT-Modi (Einstellung **MQTT-Modus** im Tab **MQT
 Fragen? Schaue zuerst in die [FAQ](faq.md)!
 
 >[!IMPORTANT]
->Geräte, die über NAT angebunden sind (z.B. viele VPN-Konfigurationen oder der Shelly Range Extender), sind von ioBroker aus nicht per HTTP erreichbar. Die MQTT-Verbindung funktioniert (Zustände, Befehle, RSSI, Laufzeit und Online-Status werden per MQTT aktualisiert), aber alle Funktionen, die HTTP benötigen (z.B. abgefragte Einstellungen, Firmware-Updates, Skript-Download), stehen für diese Geräte nicht zur Verfügung.
+>Gen2+ Geräte, die über einen Shelly Range Extender angebunden sind, werden unterstützt: Mit dem internen MQTT-Broker erkennt der Adapter den Range Extender und erreicht das Gerät per HTTP über die Portweiterleitung des Extenders (States `ip`, `relayed` und `hostname`). Geräte, die über andere Arten von NAT angebunden sind (z.B. viele VPN-Konfigurationen), sind von ioBroker aus nicht per HTTP erreichbar. Die MQTT-Verbindung funktioniert (Zustände, Befehle, RSSI, Laufzeit, Gerätename und Online-Status werden per MQTT aktualisiert), aber alle Funktionen, die HTTP benötigen (z.B. abgefragte Einstellungen, Firmware-Updates, Skript-Download), stehen für diese Geräte nicht zur Verfügung.
 
 ### Konfiguration
 

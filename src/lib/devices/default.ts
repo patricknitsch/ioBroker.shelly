@@ -12,6 +12,10 @@ import * as shellyHelper from '../shelly-helper';
 function checkTimezone(timeZone: string | undefined, self: ShellyClient): string | undefined {
     const systemTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+    if (self.timezoneChecked) {
+        return;
+    }
+    self.timezoneChecked = true;
     if (timeZone && timeZone !== systemTimeZone) {
         if (!self.adapter.config.ignoreTimezoneMismatch) {
             self.adapter.log.info(
@@ -178,7 +182,7 @@ const defaultsgen1: DeviceDefinition = {
             init_funct: self => self.getIP(),
         },
         mqtt: {
-            init_funct: self => self.getIP(),
+            init_funct: self => self.getHttpEndpoint(),
         },
         common: {
             name: 'Device IP address or hostname',
@@ -186,6 +190,42 @@ const defaultsgen1: DeviceDefinition = {
             role: 'info.ip',
             read: true,
             write: false,
+        },
+    },
+    ip: {
+        coap: {
+            no_display: true,
+        },
+        mqtt: {
+            init_funct: self => self.getIP(),
+        },
+        common: {
+            name: 'Device IP address',
+            type: 'string',
+            role: 'info.ip',
+            read: true,
+            write: false,
+        },
+    },
+    relayed: {
+        coap: {
+            no_display: true,
+        },
+        mqtt: {
+            init_value: 0,
+        },
+        common: {
+            name: 'Connection type',
+            type: 'number',
+            role: 'state',
+            read: true,
+            write: false,
+            def: 0,
+            states: {
+                0: 'none',
+                1: 'range extender',
+                2: 'vpn',
+            },
         },
     },
     id: {
@@ -495,6 +535,36 @@ const defaultsgen1: DeviceDefinition = {
             write: false,
         },
     },
+    'Mqtt.connected': {
+        coap: {
+            no_display: true,
+        },
+        mqtt: {
+            init_value: false,
+        },
+        common: {
+            name: 'MQTT connected',
+            type: 'boolean',
+            role: 'indicator.reachable',
+            read: true,
+            write: false,
+        },
+    },
+    connectIp: {
+        coap: {
+            no_display: true,
+        },
+        mqtt: {
+            init_value: null,
+        },
+        common: {
+            name: 'IP address the device has connected from',
+            type: 'string',
+            role: 'info.ip',
+            read: true,
+            write: false,
+        },
+    },
     'Cloud.enabled': {
         coap: {
             http_publish: '/status',
@@ -668,15 +738,7 @@ const defaultsgen2: DeviceDefinition = {
     versionShort: {
         mqtt: {
             http_publish: '/rpc/Shelly.GetDeviceInfo',
-            http_publish_funct: value => {
-                const fw = value ? JSON.parse(value).fw_id : undefined;
-                if (!fw) {
-                    return undefined;
-                }
-                const afterSlash = fw.includes('/') ? (fw.split('/').pop() ?? fw) : fw;
-                const m = /^(\d+\.\d+\.\d+)/.exec(afterSlash);
-                return m ? m[1] : undefined;
-            },
+            http_publish_funct: value => (value ? (JSON.parse(value).ver ?? undefined) : undefined),
         },
         common: {
             name: 'Firmware version short',
@@ -689,7 +751,7 @@ const defaultsgen2: DeviceDefinition = {
     },
     hostname: {
         mqtt: {
-            init_funct: self => self.getIP(),
+            init_funct: self => self.getHttpEndpoint(),
         },
         common: {
             name: 'Device IP address or hostname',
@@ -697,6 +759,36 @@ const defaultsgen2: DeviceDefinition = {
             role: 'info.ip',
             read: true,
             write: false,
+        },
+    },
+    ip: {
+        mqtt: {
+            init_funct: self => self.getIP(),
+        },
+        common: {
+            name: 'Device IP address',
+            type: 'string',
+            role: 'info.ip',
+            read: true,
+            write: false,
+        },
+    },
+    relayed: {
+        mqtt: {
+            init_value: 0,
+        },
+        common: {
+            name: 'Connection type',
+            type: 'number',
+            role: 'state',
+            read: true,
+            write: false,
+            def: 0,
+            states: {
+                0: 'none',
+                1: 'range extender',
+                2: 'vpn',
+            },
         },
     },
     id: {
@@ -783,6 +875,135 @@ const defaultsgen2: DeviceDefinition = {
             read: true,
             write: false,
             icon: shellyHelper.getIcon('auth'),
+        },
+    },
+    authDomain: {
+        mqtt: {
+            http_publish: '/rpc/Shelly.GetDeviceInfo',
+            http_publish_funct: value => (value ? (JSON.parse(value).auth_domain ?? '') : undefined),
+        },
+        common: {
+            name: 'Authentication domain',
+            type: 'string',
+            role: 'text',
+            read: true,
+            write: false,
+        },
+    },
+    enhancedSecurity: {
+        mqtt: {
+            http_publish: '/rpc/Shelly.GetDeviceInfo',
+            http_publish_funct: value => (value ? (JSON.parse(value).enhanced_security ?? false) : undefined),
+        },
+        common: {
+            name: 'Enhanced security (HTTPS)',
+            type: 'boolean',
+            role: 'state',
+            read: true,
+            write: false,
+        },
+    },
+    mac: {
+        mqtt: {
+            http_publish: '/rpc/Shelly.GetDeviceInfo',
+            http_publish_funct: value => (value ? JSON.parse(value).mac : undefined),
+        },
+        common: {
+            name: 'MAC address',
+            type: 'string',
+            role: 'text',
+            read: true,
+            write: false,
+        },
+    },
+    app: {
+        mqtt: {
+            http_publish: '/rpc/Shelly.GetDeviceInfo',
+            http_publish_funct: value => (value ? JSON.parse(value).app : undefined),
+        },
+        common: {
+            name: 'Application name',
+            type: 'string',
+            role: 'text',
+            read: true,
+            write: false,
+        },
+    },
+    originalId: {
+        mqtt: {
+            http_publish: '/rpc/Shelly.GetDeviceInfo',
+            http_publish_funct: value => (value ? JSON.parse(value).id : undefined),
+        },
+        common: {
+            name: 'Original device ID',
+            type: 'string',
+            role: 'state',
+            read: true,
+            write: false,
+        },
+    },
+    matter: {
+        mqtt: {
+            http_publish: '/rpc/Shelly.GetDeviceInfo',
+            http_publish_funct: value => {
+                const v = value ? JSON.parse(value) : undefined;
+                return v && 'matter' in v ? v.matter : undefined;
+            },
+        },
+        common: {
+            name: 'Matter support',
+            type: 'boolean',
+            role: 'state',
+            read: true,
+            write: false,
+        },
+    },
+    provision: {
+        mqtt: {
+            http_publish: '/rpc/Shelly.GetDeviceInfo',
+            http_publish_funct: value => {
+                const v = value ? JSON.parse(value) : undefined;
+                return v && 'provision' in v ? v.provision : undefined;
+            },
+        },
+        common: {
+            name: 'Provision status',
+            type: 'string',
+            role: 'state',
+            read: true,
+            write: false,
+        },
+    },
+    profile: {
+        mqtt: {
+            http_publish: '/rpc/Shelly.GetDeviceInfo',
+            http_publish_funct: value => {
+                const v = value ? JSON.parse(value) : undefined;
+                return v && 'profile' in v ? v.profile : undefined;
+            },
+        },
+        common: {
+            name: 'Device profile',
+            type: 'string',
+            role: 'state',
+            read: true,
+            write: false,
+        },
+    },
+    discoverable: {
+        mqtt: {
+            http_publish: '/rpc/Shelly.GetDeviceInfo',
+            http_publish_funct: value => {
+                const v = value ? JSON.parse(value) : undefined;
+                return v && 'discoverable' in v ? v.discoverable : undefined;
+            },
+        },
+        common: {
+            name: 'Discoverable',
+            type: 'boolean',
+            role: 'state',
+            read: true,
+            write: false,
         },
     },
     rssi: {
@@ -1526,6 +1747,30 @@ const defaultsgen2: DeviceDefinition = {
             name: 'Client ID',
             type: 'string',
             role: 'state',
+            read: true,
+            write: false,
+        },
+    },
+    'Mqtt.connected': {
+        mqtt: {
+            init_value: false,
+        },
+        common: {
+            name: 'MQTT connected',
+            type: 'boolean',
+            role: 'indicator.reachable',
+            read: true,
+            write: false,
+        },
+    },
+    connectIp: {
+        mqtt: {
+            init_value: null,
+        },
+        common: {
+            name: 'IP address the device has connected from',
+            type: 'string',
+            role: 'info.ip',
             read: true,
             write: false,
         },

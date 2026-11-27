@@ -44,6 +44,7 @@ const path = __importStar(require("node:path"));
 const datapoints = __importStar(require("./datapoints"));
 const ble_gateway_script_1 = require("./ble-gateway-script");
 const mqtt_topics_1 = require("./protocol/mqtt-topics");
+const shelly_helper_1 = require("./shelly-helper");
 /**
  * Icon of the BLE actions. Action icons are either one of the names known by the device manager or
  * an image - a path relative to the admin is not resolved there, so the SVG is inlined once.
@@ -213,15 +214,11 @@ class ShellyDeviceManagement extends dm_utils_1.DeviceManagement {
             // trigger DM update
             delete this.states[id];
         }
-        // An open device manager does not poll, so a device which goes offline would keep its green
-        // connection symbol until the list is reloaded. Push the new status instead.
+        // An open device manager does not poll, so a device which goes online/offline would keep
+        // its previous tile state until the list is reloaded. Trigger a full refresh so the tile
+        // background color, available actions and connection symbol are all updated.
         if (id.endsWith('.online') && previous?.val !== state?.val) {
-            const deviceId = id.substring(0, id.length - '.online'.length);
-            this.sendCommandToGui({
-                command: 'statusUpdate',
-                deviceId,
-                status: this.buildDeviceStatus(deviceId.substring(this.adapter.namespace.length + 1)),
-            }).catch((e) => this.adapter.log.debug(`[DeviceManager] Cannot update GUI: ${String(e)}`));
+            this.sendCommandToGui({ command: 'all' }).catch((e) => this.adapter.log.debug(`[DeviceManager] Cannot update GUI: ${String(e)}`));
         }
         // After a firmware update completes the firmware state flips to false. Trigger a full
         // device list refresh so the "Update firmware" action and the update indicator disappear.
@@ -1779,15 +1776,7 @@ class ShellyDeviceManagement extends dm_utils_1.DeviceManagement {
                 return { refresh: false };
             }
             // Filter out devices already known
-            const knownIps = new Set();
-            for (const stateId in this.states) {
-                if (stateId.endsWith('.hostname')) {
-                    const ip = this.states[stateId]?.val;
-                    if (typeof ip === 'string' && ip) {
-                        knownIps.add(ip);
-                    }
-                }
-            }
+            const knownIps = this.getKnownIps();
             const unknownDevices = found.filter(d => !knownIps.has(d.ip));
             const existingDevices = found.filter(d => knownIps.has(d.ip));
             // Exclude Gen 1 devices – they use CoAP and must not be configured for MQTT via Device Manager
@@ -2363,19 +2352,29 @@ class ShellyDeviceManagement extends dm_utils_1.DeviceManagement {
         });
     }
     /**
+     * IP addresses of all devices which already exist in this instance. The `hostname` state
+     * contains the address with a port (e.g. `192.168.1.2:80`) and the `ip` state the plain
+     * address of the device, so both are normalized to the plain address.
+     */
+    getKnownIps() {
+        const knownIps = new Set();
+        for (const stateId in this.states) {
+            // apClients.<mac>.ip are other devices behind a range extender - not known by that
+            if ((stateId.endsWith('.hostname') || stateId.endsWith('.ip')) && !stateId.includes('.apClients.')) {
+                const value = this.states[stateId]?.val;
+                if (typeof value === 'string' && value) {
+                    knownIps.add((0, shelly_helper_1.parseHostnameWithPort)(value).hostname);
+                }
+            }
+        }
+        return knownIps;
+    }
+    /**
      * Scan for new Shelly devices and return names/IPs of unknown ones.
      */
     async scanForNewDevices() {
         const found = await this.mdnsScan(5000);
-        const knownIps = new Set();
-        for (const stateId in this.states) {
-            if (stateId.endsWith('.hostname')) {
-                const ip = this.states[stateId]?.val;
-                if (typeof ip === 'string' && ip) {
-                    knownIps.add(ip);
-                }
-            }
-        }
+        const knownIps = this.getKnownIps();
         return found.filter(d => !knownIps.has(d.ip) && !this.isGen1DeviceByName(d.name));
     }
     async destroy() {

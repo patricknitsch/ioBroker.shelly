@@ -39,6 +39,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.BaseServer = exports.BaseClient = void 0;
 const datapoints = __importStar(require("../datapoints"));
 const ble_gateway_script_1 = require("../ble-gateway-script");
+const shelly_helper_1 = require("../shelly-helper");
 const axios_1 = __importDefault(require("axios"));
 const adapter_core_1 = require("@iobroker/adapter-core");
 const crypto = __importStar(require("node:crypto"));
@@ -80,6 +81,7 @@ class BaseClient {
     http;
     deviceId; // e.g. SHBDUO-1#8CAAB5616291#2 (used in object IDs)
     ip; // e.g. 192.168.1.2
+    httpEndpoint; // e.g. 192.168.1.2:80 or 192.168.1.3:23456 (range extender NAT)
     id; // e.g. ShellyBulbDuo-8CAAB5616291
     deviceType; // e.g. SHBDUO-1 or SHRGBW2
     deviceMode; // e.g. color or white / relay or roller
@@ -90,6 +92,7 @@ class BaseClient {
     nonceCount;
     lastNonce;
     httpTimeout;
+    timezoneChecked;
     constructor(type, adapter, objectHelper, eventEmitter) {
         this.type = type; // mqtt or coap
         this.adapter = adapter;
@@ -104,6 +107,7 @@ class BaseClient {
         this.nonceCount = 0;
         this.lastNonce = undefined;
         this.httpTimeout = 8 * 1000;
+        this.timezoneChecked = false;
         // Handle firmware updates
         this.eventEmitter.on('onFirmwareUpdate', async () => await this.firmwareUpdate());
         // Handle script download
@@ -126,8 +130,8 @@ class BaseClient {
             await this.adapter.mkdirAsync(this.adapter.namespace, httpDebugDir);
         }
         return new Promise((resolve, reject) => {
-            if (!this.getIP()) {
-                reject(new Error(`[requestAsync] Unable to perform HTTP request "${url}" - IP address is unknown of ${this.getLogInfo()}`));
+            if (!this.getHttpEndpoint()) {
+                reject(new Error(`[requestAsync] Unable to perform HTTP request "${url}" - HTTP endpoint is unknown of ${this.getLogInfo()}`));
                 return;
             }
             const httpDebugFilePath = `${httpDebugDir}/${url.replace(/[^a-zA-Z0-9-_.]/g, '_')}.json`;
@@ -137,7 +141,7 @@ class BaseClient {
                 transformResponse: (res) => {
                     return res; // Avoid automatic json parse
                 },
-                baseURL: `http://${this.getIP()}`,
+                baseURL: `http://${this.getHttpEndpoint()}`,
                 timeout: this.httpTimeout,
                 url,
                 data: postData,
@@ -445,22 +449,52 @@ class BaseClient {
     getIP() {
         return this.ip;
     }
-    async setIP(ip, source) {
+    getHttpEndpoint() {
+        return this.httpEndpoint;
+    }
+    async setHttpEndpoint(endpoint, source) {
+        const changed = endpoint !== this.httpEndpoint;
+        this.httpEndpoint = endpoint;
+        if (changed) {
+            this.adapter.log.debug(`[setHttpEndpoint] HTTP endpoint for ${this.getDeviceId()}: ${endpoint} (source: ${source})`);
+        }
+        const deviceId = this.getDeviceId();
+        if (deviceId) {
+            const hostNameObj = await this.adapter.getObjectAsync(`${deviceId}.hostname`);
+            if (hostNameObj) {
+                await this.adapter.setState(`${deviceId}.hostname`, { val: endpoint, ack: true, c: source });
+            }
+            const relayed = this.ip && endpoint !== `${this.ip}:80` ? shelly_helper_1.RELAYED_RANGE_EXTENDER : shelly_helper_1.RELAYED_NONE;
+            const relayedObj = await this.adapter.getObjectAsync(`${deviceId}.relayed`);
+            if (relayedObj) {
+                await this.adapter.setState(`${deviceId}.relayed`, { val: relayed, ack: true, c: source });
+            }
+        }
+    }
+    async setIP(ip, source, skipDefaultEndpoint = false) {
         if (!ip) {
             return;
         }
         this.ip = ip;
         this.adapter.log.debug(`[setIP] New IP for device ${this.getDeviceId()}: ${ip} (source: ${source})`);
-        const hostNameObj = await this.adapter.getObjectAsync(`${this.getDeviceId()}.hostname`);
-        if (hostNameObj) {
-            await this.adapter.setState(`${this.getDeviceId()}.hostname`, { val: ip, ack: true, c: source });
+        if (!skipDefaultEndpoint) {
+            await this.setHttpEndpoint(`${ip}:80`, source);
+        }
+        const deviceId = this.getDeviceId();
+        if (deviceId) {
+            const ipObj = await this.adapter.getObjectAsync(`${deviceId}.ip`);
+            if (ipObj) {
+                await this.adapter.setState(`${deviceId}.ip`, { val: ip, ack: true, c: source });
+            }
         }
     }
     async initIPFromState() {
         if (!this.ip) {
-            const ipState = await this.adapter.getStateAsync(`${this.getDeviceId()}.hostname`);
-            if (ipState && ipState?.val) {
-                this.ip = ipState.val;
+            const hostnameState = await this.adapter.getStateAsync(`${this.getDeviceId()}.hostname`);
+            if (hostnameState?.val) {
+                const { hostname, port } = (0, shelly_helper_1.parseHostnameWithPort)(String(hostnameState.val));
+                this.ip = hostname;
+                this.httpEndpoint = `${hostname}:${port}`;
                 this.adapter.log.debug(`Configured IP of ${this.getLogInfo()} by state "${this.getDeviceId()}.hostname" (fallback): ${this.ip}`);
             }
         }
@@ -471,7 +505,10 @@ class BaseClient {
      * @returns
      */
     getLogInfo() {
-        return `${this.getIP() ?? ''} (${this.getDeviceClass()} / ${this.getId()} / ${this.getDeviceId()})`.trim();
+        const ip = this.getIP() ?? '';
+        const endpoint = this.httpEndpoint;
+        const via = endpoint && endpoint !== `${ip}:80` ? ` via ${endpoint}` : '';
+        return `${ip}${via} (${this.getDeviceClass()} / ${this.getId()} / ${this.getDeviceId()})`.trim();
     }
     /**
      * Change Device ID from #2 to #1 (firmware version >= 1.8)
@@ -542,8 +579,8 @@ class BaseClient {
      * Missing data will be pulled by HTTP
      */
     async httpIoBrokerState() {
-        if (!this.isOnline() || !this.getIP()) {
-            this.adapter.log.silly(`[httpIoBrokerState] Device ${this.getLogInfo()} is offline (or IP is unknown) - waiting`);
+        if (!this.isOnline() || !this.getHttpEndpoint()) {
+            this.adapter.log.silly(`[httpIoBrokerState] Device ${this.getLogInfo()} is offline (or HTTP endpoint is unknown) - waiting`);
             this.httpIoBrokerStateTimeout = setTimeout(async () => await this.httpIoBrokerState(), this.adapter.config.polltime * 1000);
             return;
         }
@@ -552,6 +589,7 @@ class BaseClient {
         for (const httpUrl in this.http) {
             const dps = this.http[httpUrl];
             try {
+                this.adapter.log.debug(`[httpIoBrokerState] ${this.getDeviceId()} - requesting ${this.getHttpEndpoint()} ${httpUrl}`);
                 const body = await this.requestAsync(httpUrl);
                 for (const id of dps) {
                     const dp = this.device[id];
@@ -699,7 +737,7 @@ class BaseClient {
                                     try {
                                         if (this.getDeviceGen() === 1) {
                                             // Append value parameters
-                                            const url = new URL(`http://${this.getIP()}${httpBlock?.http_cmd}`);
+                                            const url = new URL(`http://${this.getHttpEndpoint()}${httpBlock?.http_cmd}`);
                                             if (typeof publishValue === 'object') {
                                                 Object.keys(publishValue).forEach(key => url.searchParams.append(key, publishValue[key]));
                                             }
@@ -836,7 +874,7 @@ class BaseClient {
                     const stateId = tmpObj._id.replace(`${this.adapter.namespace}.${deviceId}.`, '');
                     // Just delete states of this device!
                     if (tmpObj.type === 'state' && tmpObj._id.startsWith(`${this.adapter.namespace}.${deviceId}`)) {
-                        if (!dps[stateId]) {
+                        if (!dps[stateId] && !stateId.startsWith('apClients.')) {
                             try {
                                 if (this.objectHelper.getObject(tmpObj._id)) {
                                     this.objectHelper.deleteObject(tmpObj._id);
@@ -857,22 +895,35 @@ class BaseClient {
             }
         }
         // Delete empty channels
+        // Sorted list of state IDs to find states of a channel via binary search
+        const sortedStateIds = [];
+        for (const j in objList) {
+            const tmpIDj = objList[j];
+            if (tmpIDj?.type === 'state' && tmpIDj._id) {
+                sortedStateIds.push(tmpIDj._id);
+            }
+        }
+        sortedStateIds.sort();
+        const hasStateWithPrefix = (prefix) => {
+            // find first ID >= prefix
+            let lo = 0;
+            let hi = sortedStateIds.length;
+            while (lo < hi) {
+                const mid = (lo + hi) >> 1;
+                if (sortedStateIds[mid] < prefix) {
+                    lo = mid + 1;
+                }
+                else {
+                    hi = mid;
+                }
+            }
+            return lo < sortedStateIds.length && sortedStateIds[lo].startsWith(prefix);
+        };
         for (const o in objList) {
             const tmpObj = objList[o];
             if (tmpObj && tmpObj.type && tmpObj._id && tmpObj.type === 'channel') {
                 // Search for states in current channel
-                let found = false;
-                for (const j in objList) {
-                    const tmpIDj = objList[j];
-                    if (!tmpIDj) {
-                        continue;
-                    }
-                    if (tmpIDj?.type && tmpIDj._id && tmpIDj.type === 'state' && tmpIDj._id.startsWith(tmpObj._id)) {
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found) {
+                if (!hasStateWithPrefix(tmpObj._id)) {
                     try {
                         if (this.objectHelper.getObject(tmpObj._id)) {
                             this.objectHelper.deleteObject(tmpObj._id);
@@ -1224,6 +1275,7 @@ class BaseClient {
         this.http = {};
         this.deviceId = undefined;
         this.ip = undefined;
+        this.httpEndpoint = undefined;
         this.id = undefined;
         this.deviceType = undefined;
         this.deviceMode = undefined;

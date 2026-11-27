@@ -14,6 +14,7 @@ import ObjectHelper from './lib/objectHelper';
 import { CoAPServer } from './lib/protocol/coap';
 import type { BaseClient } from './lib/protocol/base';
 import { MQTTServer, MQTTServerExternal } from './lib/protocol/mqtt';
+import { parseHostnameWithPort } from './lib/shelly-helper';
 import type { ShellyAdapterConfig } from './lib/types';
 
 const adapterName = packageName.split('.').pop() ?? 'shelly';
@@ -45,6 +46,10 @@ export class ShellyAdapter extends Adapter {
     private deviceManagement: DeviceManagement | null = null;
     /** Set of device ids currently considered online. */
     private onlineDevices: Record<string, boolean> = {};
+    /** MQTT connection state per device id: true = connected, false = disconnected, undefined = not an MQTT device */
+    private mqttConnectedDevices: Record<string, boolean> = {};
+    /** Consecutive TCP ping failure count per device id. */
+    private pingFailureCount: Record<string, number> = {};
     private onlineCheckIsStartup = true;
     private readonly eventEmitter: EventEmitter = new EventEmitter();
     private readonly bleDecoder: BleDecoder = new BleDecoder();
@@ -341,8 +346,6 @@ export class ShellyAdapter extends Adapter {
      * Online-Check via TCP ping (when using CoAP)
      */
     private async onlineCheck(): Promise<void> {
-        const valPort = 80;
-
         if (this.onlineCheckTimeout) {
             this.clearTimeout(this.onlineCheckTimeout);
             this.onlineCheckTimeout = null;
@@ -354,12 +357,10 @@ export class ShellyAdapter extends Adapter {
         try {
             const deviceIds = await this.getAllDeviceIds();
             for (const deviceId of deviceIds) {
-                // Skip the TCP ping for devices with an active MQTT connection - they report their online
-                // state themselves (connect / disconnect / last will). A failed ping on port 80 must not
-                // override it: devices behind a Shelly range extender are often not reachable on port 80
-                // from ioBroker, but connected via MQTT. CoAP devices still need the ping to go offline.
-                if (this.isOnline(deviceId) && this.getClientByDeviceId(deviceId)) {
-                    this.log.silly(`[onlineCheck] Skipping ${deviceId} - connected via MQTT`);
+                // Devices on an external MQTT broker report their online state via the last will - a failed
+                // ping must not override it (e.g. devices behind a range extender are not reachable from ioBroker)
+                if (this.serverMqttExternal?.getClientByDeviceId(deviceId)) {
+                    this.log.silly(`[onlineCheck] Skipping ${deviceId} - connected via external MQTT broker`);
                     continue;
                 }
 
@@ -367,9 +368,10 @@ export class ShellyAdapter extends Adapter {
                 const valHostname = stateHostName?.val;
 
                 if (valHostname) {
-                    this.log.debug(`[onlineCheck] Checking ${deviceId} on ${valHostname}:${valPort}`);
+                    const { hostname, port } = parseHostnameWithPort(String(valHostname));
+                    this.log.debug(`[onlineCheck] Checking ${deviceId} on ${hostname}:${port}`);
 
-                    tcpPing.probe(String(valHostname), valPort, (_error: Error | undefined, isAlive: boolean) => {
+                    tcpPing.probe(hostname, port, (_error: Error | undefined, isAlive: boolean) => {
                         if (isStartup && isAlive) {
                             // On startup, devices connect via MQTT/CoAP and set their own online status.
                             // Marking devices online here before the protocol layer has initialized (e.g. IP not yet set)
@@ -379,6 +381,24 @@ export class ShellyAdapter extends Adapter {
                             );
                             return;
                         }
+
+                        if (isAlive) {
+                            this.pingFailureCount[deviceId] = 0;
+                        } else {
+                            this.pingFailureCount[deviceId] = (this.pingFailureCount[deviceId] ?? 0) + 1;
+                            const threshold = this.config.pingFailureThreshold ?? 3;
+                            if (threshold > 0 && this.pingFailureCount[deviceId] >= threshold) {
+                                const mqttClient = this.serverMqtt?.getClientByDeviceId(deviceId);
+                                if (mqttClient) {
+                                    this.log.info(
+                                        `[onlineCheck] Disconnecting MQTT for ${deviceId} after ${this.pingFailureCount[deviceId]} consecutive ping failures`,
+                                    );
+                                    void mqttClient.destroy();
+                                    this.pingFailureCount[deviceId] = 0;
+                                }
+                            }
+                        }
+
                         void this.deviceStatusUpdate(deviceId, isAlive);
                     });
                 }
@@ -391,6 +411,37 @@ export class ShellyAdapter extends Adapter {
             this.onlineCheckTimeout = null;
             await this.onlineCheck();
         }, 60 * 1000); // Restart online check in 60 seconds
+    }
+
+    /**
+     * Called by MQTTClient when a device connects or disconnects via MQTT.
+     * Updates the Mqtt.connected state and gates online status on MQTT connectivity.
+     *
+     * @param deviceId - device id
+     * @param connected - true when MQTT connection established, false when closed
+     * @param ip - remote IP address of the MQTT connection
+     */
+    public async mqttConnectionUpdate(deviceId: string | undefined, connected: boolean, ip?: string): Promise<void> {
+        if (this.isUnloaded || !deviceId) {
+            return;
+        }
+
+        this.log.debug(`[mqttConnectionUpdate] ${deviceId}: ${connected}`);
+        this.mqttConnectedDevices[deviceId] = connected;
+
+        const mqttConnectedObj = await this.getObjectAsync(`${deviceId}.Mqtt.connected`);
+        if (mqttConnectedObj) {
+            await this.setState(`${deviceId}.Mqtt.connected`, { val: connected, ack: true });
+        }
+
+        const connectIpObj = await this.getObjectAsync(`${deviceId}.connectIp`);
+        if (connectIpObj) {
+            await this.setState(`${deviceId}.connectIp`, { val: connected ? (ip ?? null) : null, ack: true });
+        }
+
+        if (!connected) {
+            await this.deviceStatusUpdate(deviceId, false);
+        }
     }
 
     public async deviceStatusUpdate(deviceId: string | undefined, status: boolean): Promise<void> {
@@ -412,6 +463,12 @@ export class ShellyAdapter extends Adapter {
             return;
         }
 
+        // For MQTT devices: only go online when the MQTT connection is active
+        const effectiveStatus =
+            status && Object.prototype.hasOwnProperty.call(this.mqttConnectedDevices, deviceId)
+                ? this.mqttConnectedDevices[deviceId]
+                : status;
+
         // Update online status
         const idOnline = `${deviceId}.online`;
         const onlineState = await this.getStateAsync(idOnline);
@@ -420,15 +477,15 @@ export class ShellyAdapter extends Adapter {
             // Compare to previous value
             const prevValue = onlineState.val ? onlineState.val === 'true' || onlineState.val === true : false;
 
-            if (prevValue != status) {
-                await this.setState(idOnline, { val: status, ack: true });
+            if (prevValue != effectiveStatus) {
+                await this.setState(idOnline, { val: effectiveStatus, ack: true });
             }
         }
 
         // Update connection state
         const oldOnlineDeviceCount = Object.keys(this.onlineDevices).length;
 
-        if (status) {
+        if (effectiveStatus) {
             this.onlineDevices[deviceId] = true;
         } else if (Object.prototype.hasOwnProperty.call(this.onlineDevices, deviceId)) {
             delete this.onlineDevices[deviceId];

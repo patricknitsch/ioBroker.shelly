@@ -1,6 +1,10 @@
 import * as colorconv from './colorconv';
 import type { ShellyClient } from './deviceTypes';
 
+export const RELAYED_NONE = 0;
+export const RELAYED_RANGE_EXTENDER = 1;
+export const RELAYED_VPN = 2;
+
 /** Base64-encoded SVG icons (Font Awesome) used for generated states in the admin UI. */
 const icons: Record<string, string> = {
     // https://fontawesome.com/icons/file-signature?s=solid&f=classic
@@ -450,17 +454,17 @@ interface WifiApClient {
 async function updateWifiApClients(self: ShellyClient, value: string): Promise<number | undefined> {
     const deviceId = self.getDeviceId();
     if (!deviceId || !value) {
-        return undefined;
+        return 0;
     }
 
     let parsed: { ap_clients?: WifiApClient[] };
     try {
         parsed = JSON.parse(value);
     } catch {
-        return undefined;
+        return 0;
     }
 
-    const clients = parsed.ap_clients ?? [];
+    const clients = parsed?.ap_clients ?? [];
     const currentMacs = new Set<string>();
 
     // Ensure apClients channel exists
@@ -508,7 +512,7 @@ async function updateWifiApClients(self: ShellyClient, value: string): Promise<n
                 common,
                 native: {},
             });
-            await self.adapter.setStateAsync(stateId, { val, ack: true });
+            await self.adapter.setState(stateId, { val, ack: true });
         }
     }
 
@@ -520,7 +524,7 @@ async function updateWifiApClients(self: ShellyClient, value: string): Promise<n
         if (obj?.type === 'channel' && fullId.startsWith(prefix)) {
             const mac = fullId.slice(prefix.length);
             if (!mac.includes('.') && !currentMacs.has(mac)) {
-                await self.adapter.setStateAsync(`${deviceId}.apClients.${mac}.connected`, { val: false, ack: true });
+                await self.adapter.setState(`${deviceId}.apClients.${mac}.connected`, { val: false, ack: true });
             }
         }
     }
@@ -528,8 +532,30 @@ async function updateWifiApClients(self: ShellyClient, value: string): Promise<n
     return clients.length;
 }
 
+/**
+ * Splits a hostname state value into host and port. A device behind a range extender
+ * is stored as "address:port", everything else answers on port 80.
+ *
+ * @param hostname value of the hostname state
+ */
+function parseHostnameWithPort(hostname: string): { hostname: string; port: number } {
+    try {
+        const url = new URL(`http://${hostname}`);
+        return {
+            hostname: url.hostname,
+            port: Number(url.port) || 80,
+        };
+    } catch {
+        return {
+            hostname,
+            port: 80,
+        };
+    }
+}
+
 export {
     getIcon,
+    parseHostnameWithPort,
     celsiusToFahrenheit,
     fahrenheitToCelsius,
     setDeviceName,
