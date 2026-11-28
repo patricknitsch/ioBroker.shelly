@@ -365,6 +365,17 @@
                     "label": "MQTT broker port",
                     "help": "mqttClientPortHelp"
                 },
+                "mqttClientTopicFolder": {
+                    "hidden": "data.mqttMode !== 'client'",
+                    "type": "text",
+                    "xs": 12,
+                    "sm": 12,
+                    "md": 4,
+                    "lg": 2,
+                    "xl": 2,
+                    "label": "Topic folder",
+                    "help": "mqttClientTopicFolderHelp"
+                },
                 "_headerAuthenticationMqtt": {
                     "newLine": true,
                     "type": "header",

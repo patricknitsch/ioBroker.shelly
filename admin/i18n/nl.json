@@ -44,6 +44,7 @@
     "Scan for new devices every X seconds (0 = disabled)": "Elke X seconden scannen naar nieuwe apparaten (0 = uitgeschakeld)",
     "Shelly devices that shall not be displayed. Enter device id of Shelly like 8B22BD": "Shelly-apparaten die niet worden weergegeven. Voer de apparaat-ID van Shelly in zoals 8B22BD",
     "Shelly protocol": "Shelly-protocol",
+    "Topic folder": "Topicmap",
     "Update objects even if there is no value change": "Werk objecten bij, zelfs als er geen waardewijziging is",
     "User credentials for restricted login": "Gebruikersreferenties voor beperkte aanmelding",
     "Will be used to authenticate against generation 1 devices": "Zal worden gebruikt om te verifiëren tegen apparaten van de eerste generatie",
@@ -52,5 +53,6 @@
     "mqttClientCredentialsHelp": "In clientmodus worden gebruikersnaam en wachtwoord gebruikt om in te loggen bij de externe broker (optioneel, afhankelijk van de broker).",
     "mqttClientHostHelp": "IP-adres of hostnaam van de externe broker, bijv. 192.168.1.10 (of een URL zoals mqtts://broker.local:8883)",
     "mqttClientPortHelp": "Standaard: 1883",
+    "mqttClientTopicFolderHelp": "Map vóór het topicprefix van apparaten die via de apparaatbeheerder worden ingesteld, bijv. shelly → shelly/<apparaat-id>",
     "mqttModeHelp": "Start de interne MQTT-broker of maak verbinding met een bestaande externe MQTT-broker"
 }

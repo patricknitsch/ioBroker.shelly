@@ -2091,7 +2091,7 @@ class ShellyDeviceManagement extends dm_utils_1.DeviceManagement {
         // Step 1: Configure MQTT, device name, timezone (no auth change yet)
         let needsRestart;
         if (gen >= 2) {
-            needsRestart = await this.provisionGen2(dev.ip, mqttServer, mqttUser, mqttPass, timeZone, customName, mqttId, auth);
+            needsRestart = await this.provisionGen2(dev.ip, mqttServer, mqttUser, mqttPass, timeZone, customName, mqttId, auth, deviceId);
         }
         else {
             needsRestart = await this.provisionGen1(dev.ip, mqttServer, mqttUser, mqttPass, httpPass, timeZone, customName, mqttId, auth);
@@ -2151,10 +2151,17 @@ class ShellyDeviceManagement extends dm_utils_1.DeviceManagement {
         // Gen1 always needs reboot after MQTT config change
         return true;
     }
-    async provisionGen2(ip, mqttServer, mqttUser, mqttPass, timeZone, deviceName, mqttId, auth) {
+    async provisionGen2(ip, mqttServer, mqttUser, mqttPass, timeZone, deviceName, mqttId, auth, deviceId) {
         let restartRequired = false;
+        // External broker: the topic prefix gets the configured folder (e.g. shelly/<id>), so the device
+        // publishes below the topics the adapter subscribes to and which the broker ACL allows
+        let topicPrefix = mqttId;
+        const topicFolder = this.getExternalTopicFolder();
+        if (topicFolder && (mqttId || deviceId)) {
+            topicPrefix = `${topicFolder}/${mqttId || deviceId?.toLowerCase()}`;
+        }
         // Configure MQTT
-        this.adapter.log.info(`[DeviceManager] ${ip}: Setting MQTT config (server=${mqttServer}, prefix=${mqttId || 'default'})`);
+        this.adapter.log.info(`[DeviceManager] ${ip}: Setting MQTT config (server=${mqttServer}, prefix=${topicPrefix || 'default'})`);
         const mqttConfig = {
             enable: true,
             server: mqttServer,
@@ -2163,8 +2170,10 @@ class ShellyDeviceManagement extends dm_utils_1.DeviceManagement {
             rpc_ntf: true,
             status_ntf: true,
         };
+        if (topicPrefix) {
+            mqttConfig.topic_prefix = topicPrefix;
+        }
         if (mqttId) {
-            mqttConfig.topic_prefix = mqttId;
             mqttConfig.client_id = mqttId;
         }
         const mqttResult = await this.httpPost(`http://${ip}/rpc/Mqtt.SetConfig`, JSON.stringify({ config: mqttConfig }), auth);
@@ -2187,6 +2196,20 @@ class ShellyDeviceManagement extends dm_utils_1.DeviceManagement {
         }
         this.adapter.log.info(`[DeviceManager] ${ip}: Provisioning complete (restart_required=${restartRequired})`);
         return restartRequired;
+    }
+    /**
+     * Folder in front of the topic prefix of devices provisioned for the external broker (e.g. `shelly`),
+     * '' for the internal broker or if no folder is configured
+     */
+    getExternalTopicFolder() {
+        if (this.config.mqttMode !== 'client') {
+            return '';
+        }
+        const folder = this.config.mqttClientTopicFolder ?? 'shelly';
+        return String(folder)
+            .trim()
+            .replace(/^\/+|\/+$/g, '')
+            .replace(/[^a-zA-Z0-9_-]/g, '_');
     }
     /**
      * `host:port` of the external MQTT broker, as it has to be configured on the devices

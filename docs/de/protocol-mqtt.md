@@ -73,7 +73,17 @@ Dieser Modus ist für Installationen gedacht, in denen bereits ein zentraler MQT
 4. Setze den **MQTT-Modus** auf `MQTT-Client (externer Broker)`
 5. Trage den **MQTT-Broker-Host** (IP-Adresse oder Hostname, z.B. `192.168.1.10`) und den **MQTT-Broker-Port** (Standard `1883`) ein. Eine URL wie `mqtts://broker.local:8883` oder `ws://broker.local:9001` ist ebenfalls möglich.
 6. Trage Benutzername und Passwort des Brokers ein (falls der Broker eine Anmeldung erfordert) - oder wähle zentrale Zugangsdaten aus (siehe [ioBroker-Zugangsdaten](#iobroker-zugangsdaten-secrets))
-7. Konfiguriere alle Shelly-Geräte so, dass sie sich mit deinem Broker verbinden (wie oben für Gen1 / Gen2+ beschrieben, aber mit der Adresse deines Brokers)
+7. Optional den **Topic-Ordner** ändern (Standard `shelly`) - siehe Device Manager unten
+8. Konfiguriere alle Shelly-Geräte so, dass sie sich mit deinem Broker verbinden (wie oben für Gen1 / Gen2+ beschrieben, aber mit der Adresse deines Brokers) - oder lass das den Device Manager erledigen
+
+#### Device Manager
+
+Wird ein Gen2+ Gerät in diesem Modus über den Device Manager eingerichtet („Neue Geräte konfigurieren“), erhält es
+- die Adresse des externen Brokers als MQTT-Server,
+- Benutzername und Passwort aus den MQTT-Einstellungen (bzw. den ausgewählten Zugangsdaten),
+- das Topic-Präfix `<Topic-Ordner>/<Geräte-ID>` (z.B. `shelly/shellyplus1pm-44179394d4d4`, bzw. `shelly/<eigener Name>`, wenn ein Name eingegeben wurde).
+
+Damit publiziert das Gerät unterhalb der Topics, die der Adapter abonniert (und die eine Broker-ACL wie `shelly/#` erlaubt). Beim internen Broker trägt der Device Manager die Adresse des internen Brokers ein und behält das Standard-Topic-Präfix bei.
 
 #### Hinweise
 

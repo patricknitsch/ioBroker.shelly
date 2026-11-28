@@ -22,6 +22,8 @@ export interface ShellyAdapterConfig {
     mqttClientHost?: string;
     /** Port of the external MQTT broker (used if the host contains no port) */
     mqttClientPort?: number | string;
+    /** Folder in front of the topic prefix of devices provisioned by the device manager for the external broker */
+    mqttClientTopicFolder?: string;
     qos: 0 | 1 | 2;
     coapbind: string;
     blacklist: {

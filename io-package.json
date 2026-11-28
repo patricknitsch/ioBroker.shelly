@@ -297,6 +297,7 @@
     "port": 1882,
     "mqttClientHost": "",
     "mqttClientPort": 1883,
+    "mqttClientTopicFolder": "shelly",
     "mqttusername": "mqttuser",
     "mqttpassword": "mqttuser",
     "mqttCredential": "",

@@ -44,6 +44,7 @@
     "Scan for new devices every X seconds (0 = disabled)": "Сканировать новые устройства каждые X секунд (0 = отключено)",
     "Shelly devices that shall not be displayed. Enter device id of Shelly like 8B22BD": "Устройства Шелли, которые не должны отображаться. Введите идентификатор устройства Шелли, например 8B22BD",
     "Shelly protocol": "Протокол Шелли",
+    "Topic folder": "Папка топиков",
     "Update objects even if there is no value change": "Обновлять объекты, даже если нет изменения значения",
     "User credentials for restricted login": "Учетные данные пользователя для ограниченного входа",
     "Will be used to authenticate against generation 1 devices": "Будет использоваться для аутентификации на устройствах первого поколения.",
@@ -52,5 +53,6 @@
     "mqttClientCredentialsHelp": "В режиме клиента имя пользователя и пароль используются для входа на внешний брокер (необязательно, зависит от брокера).",
     "mqttClientHostHelp": "IP-адрес или имя хоста внешнего брокера, например 192.168.1.10 (или URL вида mqtts://broker.local:8883)",
     "mqttClientPortHelp": "По умолчанию: 1883",
+    "mqttClientTopicFolderHelp": "Папка перед префиксом топика для устройств, настроенных через менеджер устройств, например shelly → shelly/<id устройства>",
     "mqttModeHelp": "Запустить встроенный MQTT-брокер или подключиться к существующему внешнему MQTT-брокеру"
 }

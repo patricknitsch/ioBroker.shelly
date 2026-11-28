@@ -44,6 +44,7 @@
     "Scan for new devices every X seconds (0 = disabled)": "Procure novos dispositivos a cada X segundos (0 = desativado)",
     "Shelly devices that shall not be displayed. Enter device id of Shelly like 8B22BD": "Dispositivos Shelly que não devem ser exibidos .. Digite o id do dispositivo de Shelly como 8B22BD",
     "Shelly protocol": "Protocolo Shelly",
+    "Topic folder": "Pasta de tópicos",
     "Update objects even if there is no value change": "Atualizar objetos mesmo se não houver alteração de valor",
     "User credentials for restricted login": "Credenciais de usuário para login restrito",
     "Will be used to authenticate against generation 1 devices": "Será usado para autenticação em dispositivos da geração 1",
@@ -52,5 +53,6 @@
     "mqttClientCredentialsHelp": "No modo cliente, o nome de utilizador e a palavra-passe são usados para iniciar sessão no broker externo (opcional, depende do broker).",
     "mqttClientHostHelp": "Endereço IP ou nome do host do broker externo, por ex. 192.168.1.10 (ou um URL como mqtts://broker.local:8883)",
     "mqttClientPortHelp": "Padrão: 1883",
+    "mqttClientTopicFolderHelp": "Pasta antes do prefixo do tópico dos dispositivos configurados pelo gestor de dispositivos, p. ex. shelly → shelly/<id do dispositivo>",
     "mqttModeHelp": "Iniciar o broker MQTT interno ou ligar a um broker MQTT externo existente"
 }

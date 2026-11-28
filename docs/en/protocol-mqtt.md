@@ -73,7 +73,17 @@ Use this mode if you already have a central MQTT broker (e.g. Mosquitto, EMQX) a
 4. Set **MQTT mode** to `MQTT client (external broker)`
 5. Enter the **MQTT broker host** (IP address or host name, e.g. `192.168.1.10`) and the **MQTT broker port** (default `1883`). A URL like `mqtts://broker.local:8883` or `ws://broker.local:9001` is also possible.
 6. Enter the username and password of the broker (if the broker requires authentication) - or select a central credential (see [ioBroker credentials](#iobroker-credentials-secrets))
-7. Configure all Shelly devices to connect to your broker (as described above for Gen1 / Gen2+, but with the address of your broker)
+7. Optionally change the **Topic folder** (default `shelly`) - see device manager below
+8. Configure all Shelly devices to connect to your broker (as described above for Gen1 / Gen2+, but with the address of your broker) - or let the device manager do it
+
+#### Device manager
+
+When a Gen2+ device is configured with the device manager ("Configure new devices") in this mode, it gets
+- the address of the external broker as MQTT server,
+- the username and password configured in the MQTT settings (or the selected credential),
+- the topic prefix `<topic folder>/<device id>` (e.g. `shelly/shellyplus1pm-44179394d4d4`, or `shelly/<custom name>` if a name was entered).
+
+So the device publishes below the topics the adapter subscribes to (and which a broker ACL like `shelly/#` allows). With the internal broker, the device manager configures the address of the internal broker and keeps the default topic prefix.
 
 #### Notes
 

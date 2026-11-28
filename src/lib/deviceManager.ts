@@ -2483,6 +2483,7 @@ export default class ShellyDeviceManagement extends DeviceManagement<ShellyAdapt
                 customName,
                 mqttId,
                 auth,
+                deviceId,
             );
         } else {
             needsRestart = await this.provisionGen1(
@@ -2585,12 +2586,21 @@ export default class ShellyDeviceManagement extends DeviceManagement<ShellyAdapt
         deviceName: string,
         mqttId: string | undefined,
         auth?: { user: string; pass: string },
+        deviceId?: string,
     ): Promise<boolean> {
         let restartRequired = false;
 
+        // External broker: the topic prefix gets the configured folder (e.g. shelly/<id>), so the device
+        // publishes below the topics the adapter subscribes to and which the broker ACL allows
+        let topicPrefix = mqttId;
+        const topicFolder = this.getExternalTopicFolder();
+        if (topicFolder && (mqttId || deviceId)) {
+            topicPrefix = `${topicFolder}/${mqttId || deviceId?.toLowerCase()}`;
+        }
+
         // Configure MQTT
         this.adapter.log.info(
-            `[DeviceManager] ${ip}: Setting MQTT config (server=${mqttServer}, prefix=${mqttId || 'default'})`,
+            `[DeviceManager] ${ip}: Setting MQTT config (server=${mqttServer}, prefix=${topicPrefix || 'default'})`,
         );
         const mqttConfig: Record<string, unknown> = {
             enable: true,
@@ -2600,8 +2610,10 @@ export default class ShellyDeviceManagement extends DeviceManagement<ShellyAdapt
             rpc_ntf: true,
             status_ntf: true,
         };
+        if (topicPrefix) {
+            mqttConfig.topic_prefix = topicPrefix;
+        }
         if (mqttId) {
-            mqttConfig.topic_prefix = mqttId;
             mqttConfig.client_id = mqttId;
         }
         const mqttResult = await this.httpPost(
@@ -2636,6 +2648,21 @@ export default class ShellyDeviceManagement extends DeviceManagement<ShellyAdapt
 
         this.adapter.log.info(`[DeviceManager] ${ip}: Provisioning complete (restart_required=${restartRequired})`);
         return restartRequired;
+    }
+
+    /**
+     * Folder in front of the topic prefix of devices provisioned for the external broker (e.g. `shelly`),
+     * '' for the internal broker or if no folder is configured
+     */
+    private getExternalTopicFolder(): string {
+        if (this.config.mqttMode !== 'client') {
+            return '';
+        }
+        const folder = this.config.mqttClientTopicFolder ?? 'shelly';
+        return String(folder)
+            .trim()
+            .replace(/^\/+|\/+$/g, '')
+            .replace(/[^a-zA-Z0-9_-]/g, '_');
     }
 
     /**
