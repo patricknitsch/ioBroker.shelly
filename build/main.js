@@ -50,6 +50,8 @@ class ShellyAdapter extends adapter_core_1.Adapter {
     onlineCheckIsStartup = true;
     eventEmitter = new node_events_1.EventEmitter();
     bleDecoder = new ble_decoder_1.BleDecoder();
+    /** Last pending BLE message per BLE device (mac), so that the messages of one device are processed in order. */
+    bleQueues = {};
     isUnloaded = false;
     objectHelper;
     constructor(options = {}) {
@@ -542,7 +544,31 @@ class ShellyAdapter extends adapter_core_1.Adapter {
         }
         return { model: 'Bluetooth', icon: 'ble-button1' };
     }
-    async processBleMessage(val) {
+    /**
+     * Process a BLE message received by a gateway. Several gateways usually forward the same
+     * advertisement within a few milliseconds. The messages of one BLE device are processed one after
+     * another, otherwise all of them could read the old packet id before the first one stored the new
+     * one, and an event like a button press would be set several times.
+     *
+     * @param val the parsed message of the gateway script
+     */
+    processBleMessage(val) {
+        const mac = val?.srcBle?.mac;
+        if (!mac) {
+            return this.handleBleMessage(val);
+        }
+        const previous = this.bleQueues[mac] ?? Promise.resolve(); // This is a dummy to initialize queue
+        const current = previous.catch(() => { }).then(() => this.handleBleMessage(val));
+        this.bleQueues[mac] = current;
+        const cleanup = () => {
+            if (this.bleQueues[mac] === current) {
+                delete this.bleQueues[mac];
+            }
+        };
+        void current.then(cleanup, cleanup);
+        return current;
+    }
+    async handleBleMessage(val) {
         const valTyped = val;
         if (valTyped?.scriptVersion && valTyped.src && valTyped.payload) {
             this.log.debug(`[processBleMessage] Received payload ${JSON.stringify(valTyped.payload)} from ${valTyped.src}`);
