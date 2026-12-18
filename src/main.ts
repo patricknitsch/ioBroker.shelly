@@ -3,15 +3,17 @@ import { EventEmitter } from 'node:events';
 import tcpPing from 'tcp-ping';
 
 import { Adapter, type AdapterOptions, I18n } from '@iobroker/adapter-core';
+import { subscribeCredentials } from '@iobroker/adapter-core/credentials';
 
 import { name as packageName } from '../package.json';
 import { BleDecoder } from './lib/ble-decoder';
 import { bleGatewayScriptVersion } from './lib/ble-gateway-script';
+import { applyCredentials, getSelectedCredentialIds } from './lib/credentials';
 import DeviceManagement from './lib/deviceManager';
 import ObjectHelper from './lib/objectHelper';
 import { CoAPServer } from './lib/protocol/coap';
 import type { BaseClient } from './lib/protocol/base';
-import { MQTTServer } from './lib/protocol/mqtt';
+import { MQTTServer, MQTTServerExternal } from './lib/protocol/mqtt';
 import { parseHostnameWithPort } from './lib/shelly-helper';
 import type { ShellyAdapterConfig } from './lib/types';
 
@@ -34,6 +36,9 @@ const bleDuplicatePidWindowMs = 30 * 1000;
 export class ShellyAdapter extends Adapter {
     declare config: ShellyAdapterConfig;
     private serverMqtt: MQTTServer | null = null;
+    private serverMqttExternal: MQTTServerExternal | null = null;
+    /** Functions to stop watching the selected central credentials */
+    private credentialUnsubscribers: (() => Promise<void>)[] = [];
     private serverCoap: CoAPServer | null = null;
     private firmwareUpdateTimeout: ioBroker.Timeout | null | undefined = null;
     private onlineCheckTimeout: ioBroker.Timeout | null | undefined = null;
@@ -48,6 +53,8 @@ export class ShellyAdapter extends Adapter {
     private onlineCheckIsStartup = true;
     private readonly eventEmitter: EventEmitter = new EventEmitter();
     private readonly bleDecoder: BleDecoder = new BleDecoder();
+    /** Last pending BLE message per BLE device (mac), so that the messages of one device are processed in order. */
+    private bleQueues: Record<string, Promise<void>> = {};
     public isUnloaded = false;
     private readonly objectHelper: ObjectHelper;
 
@@ -78,6 +85,10 @@ export class ShellyAdapter extends Adapter {
                 return;
             }
 
+            // Take user names and passwords from the central ioBroker credentials (if selected)
+            await applyCredentials(this);
+            await this.watchCredentials();
+
             this.eventEmitter.setMaxListeners(Infinity);
 
             await this.mkdirAsync(this.namespace, 'scripts');
@@ -97,19 +108,28 @@ export class ShellyAdapter extends Adapter {
                 if (protocol === 'both' || protocol === 'mqtt') {
                     this.validateQosConfig();
 
-                    this.log.info(
-                        `Starting in MQTT mode. Listening on ${this.config.bind}:${this.config.port} (QoS ${this.config.qos})`,
-                    );
+                    if (this.config.mqttMode === 'client') {
+                        this.log.info(
+                            `Starting in MQTT mode (external broker). Connecting to ${this.config.mqttClientHost}:${this.config.mqttClientPort || 1883} (QoS ${this.config.qos})`,
+                        );
 
-                    if (!this.config.mqttusername || this.config.mqttusername.length === 0) {
-                        this.log.error('MQTT Username is missing!');
-                    }
-                    if (!this.config.mqttpassword || this.config.mqttpassword.length === 0) {
-                        this.log.error('MQTT Password is missing!');
-                    }
+                        this.serverMqttExternal = new MQTTServerExternal(this, this.objectHelper, this.eventEmitter);
+                        this.serverMqttExternal.listen();
+                    } else {
+                        this.log.info(
+                            `Starting in MQTT mode. Listening on ${this.config.bind}:${this.config.port} (QoS ${this.config.qos})`,
+                        );
 
-                    this.serverMqtt = new MQTTServer(this, this.objectHelper, this.eventEmitter);
-                    this.serverMqtt.listen();
+                        if (!this.config.mqttusername || this.config.mqttusername.length === 0) {
+                            this.log.error('MQTT Username is missing!');
+                        }
+                        if (!this.config.mqttpassword || this.config.mqttpassword.length === 0) {
+                            this.log.error('MQTT Password is missing!');
+                        }
+
+                        this.serverMqtt = new MQTTServer(this, this.objectHelper, this.eventEmitter);
+                        this.serverMqtt.listen();
+                    }
                 }
             });
 
@@ -178,11 +198,40 @@ export class ShellyAdapter extends Adapter {
         this.config.qos = qos;
     }
 
-    private onObjectChange = (id: string, obj: ioBroker.Object | null | undefined): void =>
+    private onObjectChange = (id: string, obj: ioBroker.Object | null | undefined): void => {
+        // Foreign objects (e.g. the watched central credentials) are no devices
+        if (!id.startsWith(`${this.namespace}.`)) {
+            return;
+        }
+
         this.deviceManagement?.onObjectChange(
             id,
             obj as ioBroker.StateObject | ioBroker.ChannelObject | ioBroker.DeviceObject | null,
         );
+    };
+
+    /**
+     * Restart the instance when a selected central credential is changed or deleted, so the new
+     * user name / password is used for all connections.
+     */
+    private async watchCredentials(): Promise<void> {
+        for (const id of getSelectedCredentialIds(this.config)) {
+            try {
+                const unsubscribe = await subscribeCredentials(this, id, (changedId, credentials) => {
+                    if (this.isUnloaded) {
+                        return;
+                    }
+                    this.log.info(
+                        `[Credentials] Credential "${changedId}" was ${credentials ? 'changed' : 'deleted'} - restarting instance`,
+                    );
+                    this.restart();
+                });
+                this.credentialUnsubscribers.push(unsubscribe);
+            } catch (err) {
+                this.log.warn(`[Credentials] Cannot watch credential "${id}": ${err}`);
+            }
+        }
+    }
 
     private onStateChange = (id: string, state: ioBroker.State | null | undefined): void => {
         this.deviceManagement?.onStateChange(id, state ?? null);
@@ -272,6 +321,22 @@ export class ShellyAdapter extends Adapter {
                 }
             }
 
+            if (this.serverMqttExternal) {
+                try {
+                    this.log.debug(`[onUnload] Stopping external MQTT client`);
+                    this.serverMqttExternal.destroy();
+                } catch {
+                    // ignore
+                }
+            }
+
+            for (const unsubscribe of this.credentialUnsubscribers) {
+                await unsubscribe().catch(() => {
+                    // ignore
+                });
+            }
+            this.credentialUnsubscribers = [];
+
             callback();
         } catch {
             // this.log.error('Error');
@@ -294,6 +359,13 @@ export class ShellyAdapter extends Adapter {
         try {
             const deviceIds = await this.getAllDeviceIds();
             for (const deviceId of deviceIds) {
+                // Devices on an external MQTT broker report their online state via the last will - a failed
+                // ping must not override it (e.g. devices behind a range extender are not reachable from ioBroker)
+                if (this.serverMqttExternal?.getClientByDeviceId(deviceId)) {
+                    this.log.silly(`[onlineCheck] Skipping ${deviceId} - connected via external MQTT broker`);
+                    continue;
+                }
+
                 const stateHostName = await this.getStateAsync(`${deviceId}.hostname`);
                 const valHostname = stateHostName?.val;
 
@@ -412,6 +484,18 @@ export class ShellyAdapter extends Adapter {
             }
         }
 
+        // The inverse for the type-detector and the visualizations, which read the reachability as UNREACH
+        const idUnreachable = `${deviceId}.unreachable`;
+        const unreachableState = await this.getStateAsync(idUnreachable);
+
+        if (unreachableState) {
+            const prevUnreachable = unreachableState.val === 'true' || unreachableState.val === true;
+
+            if (prevUnreachable !== !effectiveStatus) {
+                await this.setState(idUnreachable, { val: !effectiveStatus, ack: true });
+            }
+        }
+
         // Update connection state
         const oldOnlineDeviceCount = Object.keys(this.onlineDevices).length;
 
@@ -438,7 +522,7 @@ export class ShellyAdapter extends Adapter {
         return Object.prototype.hasOwnProperty.call(this.onlineDevices, deviceId ?? '');
     }
 
-    private async getAllDeviceIds(): Promise<string[]> {
+    public async getAllDeviceIds(): Promise<string[]> {
         const devices = await this.getDevicesAsync();
         return devices.map(device => this.removeNamespace(device._id));
     }
@@ -451,6 +535,11 @@ export class ShellyAdapter extends Adapter {
 
             if (onlineState) {
                 await this.setState(idOnline, { val: false, ack: true });
+            }
+
+            const idUnreachable = `${deviceId}.unreachable`;
+            if (await this.getStateAsync(idUnreachable)) {
+                await this.setState(idUnreachable, { val: true, ack: true });
             }
 
             await this.extendObject(deviceId, {
@@ -592,7 +681,32 @@ export class ShellyAdapter extends Adapter {
         return { model: 'Bluetooth', icon: 'ble-button1' };
     }
 
-    public async processBleMessage(val: unknown): Promise<void> {
+    /**
+     * Process a BLE message received by a gateway. Several gateways usually forward the same
+     * advertisement within a few milliseconds. The messages of one BLE device are processed one after
+     * another, otherwise all of them could read the old packet id before the first one stored the new
+     * one, and an event like a button press would be set several times.
+     *
+     * @param val the parsed message of the gateway script
+     */
+    public processBleMessage(val: unknown): Promise<void> {
+        const mac = (val as { srcBle?: { mac?: string } } | null)?.srcBle?.mac;
+        if (!mac) {
+            return this.handleBleMessage(val);
+        }
+        const previous = this.bleQueues[mac] ?? Promise.resolve(); // This is a dummy to initialize queue
+        const current = previous.catch(() => {}).then(() => this.handleBleMessage(val));
+        this.bleQueues[mac] = current;
+        const cleanup = (): void => {
+            if (this.bleQueues[mac] === current) {
+                delete this.bleQueues[mac];
+            }
+        };
+        void current.then(cleanup, cleanup);
+        return current;
+    }
+
+    private async handleBleMessage(val: unknown): Promise<void> {
         const valTyped = val as {
             scriptVersion: '1.2' | '1.3' | '1.4.0';
             src: string;
@@ -768,9 +882,9 @@ export class ShellyAdapter extends Adapter {
 
                     const typesList: Record<
                         string,
-                        { type: ioBroker.CommonType; unit?: string; states?: Record<string, string> }
+                        { type: ioBroker.CommonType; role?: string; unit?: string; states?: Record<string, string> }
                     > = {
-                        battery: { type: 'number', unit: '%' },
+                        battery: { type: 'number', role: 'value.battery', unit: '%' },
                         battery_low: { type: 'number' },
                         button: {
                             type: 'number',
@@ -784,24 +898,24 @@ export class ShellyAdapter extends Adapter {
                                 254: 'Hold',
                             },
                         },
-                        dewpoint: { type: 'number', unit: '°C' },
+                        dewpoint: { type: 'number', role: 'value.temperature.dewpoint', unit: '°C' },
                         direction: { type: 'number', unit: '°' },
-                        distance_m: { type: 'number', unit: 'm' },
-                        distance_mm: { type: 'number', unit: 'mm' },
+                        distance_m: { type: 'number', role: 'value.distance', unit: 'm' },
+                        distance_mm: { type: 'number', role: 'value.distance', unit: 'mm' },
                         gust_speed: { type: 'number', unit: 'm/s' },
-                        humidity: { type: 'number', unit: '%' },
-                        illuminance: { type: 'number' },
+                        humidity: { type: 'number', role: 'value.humidity', unit: '%' },
+                        illuminance: { type: 'number', role: 'value.brightness' },
                         light: { type: 'number', states: { 0: 'Dark', 1: 'Twilight', 2: 'Light' } },
                         moisture: { type: 'number', unit: '%' },
                         motion: { type: 'number', states: { 0: 'Clear', 1: 'Detected' } },
-                        precipitation: { type: 'number', unit: 'mm' },
-                        pressure: { type: 'number', unit: 'hPa' },
+                        precipitation: { type: 'number', role: 'value.precipitation', unit: 'mm' },
+                        pressure: { type: 'number', role: 'value.pressure', unit: 'hPa' },
                         rain_status: { type: 'number', states: { 0: 'Not raining', 1: 'Raining' } },
                         rotation: { type: 'number' },
-                        speed: { type: 'number', unit: 'm/s' },
-                        temperature: { type: 'number', unit: '°C' },
-                        uv_index: { type: 'number' },
-                        voltage: { type: 'number', unit: 'V' },
+                        speed: { type: 'number', role: 'value.speed', unit: 'm/s' },
+                        temperature: { type: 'number', role: 'value.temperature', unit: '°C' },
+                        uv_index: { type: 'number', role: 'value.uv' },
+                        voltage: { type: 'number', role: 'value.voltage', unit: 'V' },
                         window: { type: 'number', states: { 0: 'Closed', 1: 'Open' } },
                     };
 
@@ -865,7 +979,7 @@ export class ShellyAdapter extends Adapter {
                                     common: {
                                         name: key,
                                         type: stateType,
-                                        role: 'value',
+                                        role: typesList[typeListKey].role || 'value',
                                         read: true,
                                         write: false,
                                         unit: typesList[typeListKey]?.unit,
@@ -953,7 +1067,7 @@ export class ShellyAdapter extends Adapter {
      * @param deviceId ioBroker device id, e.g. `SNSN-0013A#a1b2c3#1`
      */
     public getClientByDeviceId(deviceId: string): BaseClient | undefined {
-        return this.serverMqtt?.getClientByDeviceId(deviceId);
+        return this.serverMqtt?.getClientByDeviceId(deviceId) ?? this.serverMqttExternal?.getClientByDeviceId(deviceId);
     }
 
     private removeNamespace(id: string): string {

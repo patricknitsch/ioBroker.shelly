@@ -106,6 +106,23 @@ const defaultsgen1: DeviceDefinition = {
             icon: shellyHelper.getIcon('update'),
         },
     },
+    // the inverse of online: the type-detector and the visualizations read the reachability as UNREACH
+    unreachable: {
+        coap: {
+            init_funct: self => !self.isOnline(),
+        },
+        mqtt: {
+            init_funct: self => !self.isOnline(),
+        },
+        common: {
+            name: 'Device unreachable',
+            type: 'boolean',
+            role: 'indicator.maintenance.unreach',
+            read: true,
+            write: false,
+            icon: shellyHelper.getIcon('wifi'),
+        },
+    },
     uptime: {
         coap: {
             http_publish: '/status',
@@ -416,7 +433,7 @@ const defaultsgen1: DeviceDefinition = {
         common: {
             name: 'Eco Mode',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.setting',
             read: true,
             write: true,
         },
@@ -620,6 +637,21 @@ const defaultsgen2: DeviceDefinition = {
             icon: shellyHelper.getIcon('wifi'),
         },
     },
+    // the inverse of online: the type-detector and the visualizations read the reachability as UNREACH
+    // same state name as for Gen 1, deviceStatusUpdate() and setOnlineFalse() only know this one
+    unreachable: {
+        mqtt: {
+            init_funct: self => !self.isOnline(),
+        },
+        common: {
+            name: 'Device unreachable',
+            type: 'boolean',
+            role: 'indicator.maintenance.unreach',
+            read: true,
+            write: false,
+            icon: shellyHelper.getIcon('wifi'),
+        },
+    },
     firmware: {
         mqtt: {
             http_publish: '/rpc/Shelly.GetStatus',
@@ -702,6 +734,12 @@ const defaultsgen2: DeviceDefinition = {
     },
     uptime: {
         mqtt: {
+            // Status notification - also works if the device is not reachable via HTTP (e.g. behind a range extender)
+            mqtt_publish: '<mqttprefix>/status/sys',
+            mqtt_publish_funct: value => {
+                const uptime = value ? JSON.parse(value)?.uptime : undefined;
+                return uptime !== undefined ? parseInt(uptime) : undefined;
+            },
             http_publish: '/rpc/Shelly.GetStatus',
             http_publish_funct: value => (value ? parseInt(JSON.parse(value).sys.uptime) : undefined),
         },
@@ -1002,6 +1040,9 @@ const defaultsgen2: DeviceDefinition = {
     },
     rssi: {
         mqtt: {
+            // Status notification - also works if the device is not reachable via HTTP (e.g. behind a range extender)
+            mqtt_publish: '<mqttprefix>/status/wifi',
+            mqtt_publish_funct: value => (value ? JSON.parse(value)?.rssi : undefined),
             http_publish: '/rpc/Shelly.GetStatus',
             http_publish_funct: value => (value ? JSON.parse(value).wifi.rssi : undefined),
         },
@@ -1044,6 +1085,13 @@ const defaultsgen2: DeviceDefinition = {
     },
     name: {
         mqtt: {
+            // Response of Shelly.GetDeviceInfo requested via MQTT - also works if the device is not reachable via HTTP (e.g. behind a range extender)
+            mqtt_publish: 'iobroker-init/rpc',
+            mqtt_publish_funct: async (value, self) => {
+                const result = value ? JSON.parse(value)?.result : undefined;
+                // Only the response of Shelly.GetDeviceInfo (contains fw_id) carries the device name
+                return result?.fw_id && result.name ? await shellyHelper.setDeviceName(self, result.name) : undefined;
+            },
             http_publish: '/rpc/Shelly.GetDeviceInfo',
             http_publish_funct: async (value, self) =>
                 value ? await shellyHelper.setDeviceName(self, JSON.parse(value).name) : undefined,
@@ -1083,7 +1131,7 @@ const defaultsgen2: DeviceDefinition = {
         common: {
             name: 'Eco Mode',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.setting',
             read: true,
             write: true,
         },
@@ -1193,7 +1241,7 @@ const defaultsgen2: DeviceDefinition = {
         common: {
             name: 'Debug mode',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.enable',
             read: true,
             write: true,
         },
@@ -1215,7 +1263,7 @@ const defaultsgen2: DeviceDefinition = {
         common: {
             name: 'Access point enabled',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.enable',
             read: true,
             write: true,
         },
