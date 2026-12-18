@@ -1778,7 +1778,7 @@ function addCover(deviceObj, coverId, hasSlat) {
         common: {
             name: 'Energy',
             type: 'number',
-            role: 'value.energy',
+            role: 'value.energy.consumed',
             read: true,
             write: false,
             def: 0,
@@ -3205,7 +3205,7 @@ function addEM(deviceObj, emId, phases) {
         common: {
             name: 'Total Apparent Power',
             type: 'number',
-            role: 'value.power',
+            role: 'value.power.apparent',
             read: true,
             write: false,
             def: 0,
@@ -3279,7 +3279,7 @@ function addEM(deviceObj, emId, phases) {
             common: {
                 name: 'Apparent Power',
                 type: 'number',
-                role: 'value.power',
+                role: 'value.power.apparent',
                 read: true,
                 write: false,
                 def: 0,
@@ -3372,7 +3372,7 @@ function addEM1(deviceObj, emId, addEM1Data) {
         common: {
             name: 'Apparent Power',
             type: 'number',
-            role: 'value.power',
+            role: 'value.power.apparent',
             read: true,
             write: false,
             def: 0,
@@ -4438,7 +4438,7 @@ function addLight(deviceObj, lightId, hasPowerMetering) {
             common: {
                 name: 'Energy',
                 type: 'number',
-                role: 'value.energy',
+                role: 'value.energy.consumed',
                 read: true,
                 write: false,
                 def: 0,
@@ -4503,7 +4503,7 @@ function addPM1(deviceObj, pmId) {
         common: {
             name: 'Apparent Power',
             type: 'number',
-            role: 'value.power',
+            role: 'value.power.apparent',
             read: true,
             write: false,
             def: 0,
@@ -4566,7 +4566,7 @@ function addPM1(deviceObj, pmId) {
         common: {
             name: 'Energy',
             type: 'number',
-            role: 'value.energy',
+            role: 'value.energy.consumed',
             read: true,
             write: false,
             def: 0,
@@ -5434,7 +5434,7 @@ function addPresence(deviceObj) {
         common: {
             name: 'Sensor flipped',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.setting',
             read: true,
             write: true,
         },
@@ -5780,7 +5780,7 @@ function addPresence(deviceObj) {
         common: {
             name: 'Imperial units',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.setting',
             read: true,
             write: true,
         },
@@ -6494,7 +6494,7 @@ function addRGB(deviceObj, rgbId, hasPowerMetering) {
             common: {
                 name: 'Energy',
                 type: 'number',
-                role: 'value.energy',
+                role: 'value.energy.consumed',
                 read: true,
                 write: false,
                 def: 0,
@@ -6800,7 +6800,7 @@ function addRGBW(deviceObj, rgbwId, hasPowerMetering) {
             common: {
                 name: 'Energy',
                 type: 'number',
-                role: 'value.energy',
+                role: 'value.energy.consumed',
                 read: true,
                 write: false,
                 def: 0,
@@ -7629,7 +7629,7 @@ function addRGBCCT(deviceObj, rgbcctId, hasPowerMetering) {
             common: {
                 name: 'Energy',
                 type: 'number',
-                role: 'value.energy',
+                role: 'value.energy.consumed',
                 read: true,
                 write: false,
                 def: 0,
@@ -7988,7 +7988,7 @@ function addSwitch(deviceObj, switchId, hasPowerMetering) {
             common: {
                 name: 'Energy',
                 type: 'number',
-                role: 'value.energy',
+                role: 'value.energy.consumed',
                 read: true,
                 write: false,
                 def: 0,

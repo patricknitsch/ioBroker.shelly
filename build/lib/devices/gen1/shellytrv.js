@@ -354,7 +354,7 @@ const shellytrv = {
         common: {
             name: 'External sensor enabled',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.enable',
             read: true,
             write: true,
         },
@@ -375,7 +375,7 @@ const shellytrv = {
         common: {
             name: 'Under Floor heating mode',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.setting',
             read: true,
             write: true,
         },
@@ -435,7 +435,7 @@ const shellytrv = {
         common: {
             name: 'Schedule active',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.enable',
             read: true,
             write: true,
         },

@@ -134,6 +134,23 @@ const defaultsgen1 = {
             icon: shellyHelper.getIcon('update'),
         },
     },
+    // the inverse of online: the type-detector and the visualizations read the reachability as UNREACH
+    unreachable: {
+        coap: {
+            init_funct: self => !self.isOnline(),
+        },
+        mqtt: {
+            init_funct: self => !self.isOnline(),
+        },
+        common: {
+            name: 'Device unreachable',
+            type: 'boolean',
+            role: 'indicator.maintenance.unreach',
+            read: true,
+            write: false,
+            icon: shellyHelper.getIcon('wifi'),
+        },
+    },
     uptime: {
         coap: {
             http_publish: '/status',
@@ -434,7 +451,7 @@ const defaultsgen1 = {
         common: {
             name: 'Eco Mode',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.setting',
             read: true,
             write: true,
         },
@@ -630,6 +647,21 @@ const defaultsgen2 = {
             name: 'Device online',
             type: 'boolean',
             role: 'indicator.reachable',
+            read: true,
+            write: false,
+            icon: shellyHelper.getIcon('wifi'),
+        },
+    },
+    // the inverse of online: the type-detector and the visualizations read the reachability as UNREACH
+    // same state name as for Gen 1, deviceStatusUpdate() and setOnlineFalse() only know this one
+    unreachable: {
+        mqtt: {
+            init_funct: self => !self.isOnline(),
+        },
+        common: {
+            name: 'Device unreachable',
+            type: 'boolean',
+            role: 'indicator.maintenance.unreach',
             read: true,
             write: false,
             icon: shellyHelper.getIcon('wifi'),
@@ -1107,7 +1139,7 @@ const defaultsgen2 = {
         common: {
             name: 'Eco Mode',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.setting',
             read: true,
             write: true,
         },
@@ -1217,7 +1249,7 @@ const defaultsgen2 = {
         common: {
             name: 'Debug mode',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.enable',
             read: true,
             write: true,
         },
@@ -1239,7 +1271,7 @@ const defaultsgen2 = {
         common: {
             name: 'Access point enabled',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.enable',
             read: true,
             write: true,
         },

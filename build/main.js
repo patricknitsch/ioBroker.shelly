@@ -396,6 +396,15 @@ class ShellyAdapter extends adapter_core_1.Adapter {
                 await this.setState(idOnline, { val: effectiveStatus, ack: true });
             }
         }
+        // The inverse for the type-detector and the visualizations, which read the reachability as UNREACH
+        const idUnreachable = `${deviceId}.unreachable`;
+        const unreachableState = await this.getStateAsync(idUnreachable);
+        if (unreachableState) {
+            const prevUnreachable = unreachableState.val === 'true' || unreachableState.val === true;
+            if (prevUnreachable !== !effectiveStatus) {
+                await this.setState(idUnreachable, { val: !effectiveStatus, ack: true });
+            }
+        }
         // Update connection state
         const oldOnlineDeviceCount = Object.keys(this.onlineDevices).length;
         if (effectiveStatus) {
@@ -430,6 +439,10 @@ class ShellyAdapter extends adapter_core_1.Adapter {
             const onlineState = await this.getStateAsync(idOnline);
             if (onlineState) {
                 await this.setState(idOnline, { val: false, ack: true });
+            }
+            const idUnreachable = `${deviceId}.unreachable`;
+            if (await this.getStateAsync(idUnreachable)) {
+                await this.setState(idUnreachable, { val: true, ack: true });
             }
             await this.extendObject(deviceId, {
                 common: {
@@ -700,7 +713,7 @@ class ShellyAdapter extends adapter_core_1.Adapter {
                 if (unpackedData !== null) {
                     this.log.debug(`[processBleMessage] Processing (decrypted) payload ${JSON.stringify(unpackedData)} from ${valTyped.src}`);
                     const typesList = {
-                        battery: { type: 'number', unit: '%' },
+                        battery: { type: 'number', role: 'value.battery', unit: '%' },
                         battery_low: { type: 'number' },
                         button: {
                             type: 'number',
@@ -714,24 +727,24 @@ class ShellyAdapter extends adapter_core_1.Adapter {
                                 254: 'Hold',
                             },
                         },
-                        dewpoint: { type: 'number', unit: '°C' },
+                        dewpoint: { type: 'number', role: 'value.temperature.dewpoint', unit: '°C' },
                         direction: { type: 'number', unit: '°' },
-                        distance_m: { type: 'number', unit: 'm' },
-                        distance_mm: { type: 'number', unit: 'mm' },
+                        distance_m: { type: 'number', role: 'value.distance', unit: 'm' },
+                        distance_mm: { type: 'number', role: 'value.distance', unit: 'mm' },
                         gust_speed: { type: 'number', unit: 'm/s' },
-                        humidity: { type: 'number', unit: '%' },
-                        illuminance: { type: 'number' },
+                        humidity: { type: 'number', role: 'value.humidity', unit: '%' },
+                        illuminance: { type: 'number', role: 'value.brightness' },
                         light: { type: 'number', states: { 0: 'Dark', 1: 'Twilight', 2: 'Light' } },
                         moisture: { type: 'number', unit: '%' },
                         motion: { type: 'number', states: { 0: 'Clear', 1: 'Detected' } },
-                        precipitation: { type: 'number', unit: 'mm' },
-                        pressure: { type: 'number', unit: 'hPa' },
+                        precipitation: { type: 'number', role: 'value.precipitation', unit: 'mm' },
+                        pressure: { type: 'number', role: 'value.pressure', unit: 'hPa' },
                         rain_status: { type: 'number', states: { 0: 'Not raining', 1: 'Raining' } },
                         rotation: { type: 'number' },
-                        speed: { type: 'number', unit: 'm/s' },
-                        temperature: { type: 'number', unit: '°C' },
-                        uv_index: { type: 'number' },
-                        voltage: { type: 'number', unit: 'V' },
+                        speed: { type: 'number', role: 'value.speed', unit: 'm/s' },
+                        temperature: { type: 'number', role: 'value.temperature', unit: '°C' },
+                        uv_index: { type: 'number', role: 'value.uv' },
+                        voltage: { type: 'number', role: 'value.voltage', unit: 'V' },
                         window: { type: 'number', states: { 0: 'Closed', 1: 'Open' } },
                     };
                     const pidState = await this.getStateAsync(`ble.${valTyped.srcBle.mac}.pid`);
@@ -779,7 +792,7 @@ class ShellyAdapter extends adapter_core_1.Adapter {
                                     common: {
                                         name: key,
                                         type: stateType,
-                                        role: 'value',
+                                        role: typesList[typeListKey].role || 'value',
                                         read: true,
                                         write: false,
                                         unit: typesList[typeListKey]?.unit,

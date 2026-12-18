@@ -1046,7 +1046,7 @@ const shellyrgbw2 = {
         common: {
             name: 'Factory reset by switch',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.enable',
             read: true,
             write: true,
         },

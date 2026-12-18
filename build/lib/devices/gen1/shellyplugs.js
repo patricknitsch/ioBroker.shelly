@@ -285,7 +285,7 @@ const shellyplugs = {
         common: {
             name: 'Wi-Fi status light',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.setting',
             read: true,
             write: true,
         },
@@ -306,7 +306,7 @@ const shellyplugs = {
         common: {
             name: 'Power status light',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.setting',
             read: true,
             write: true,
         },

@@ -72,6 +72,9 @@ class CoAPClient extends base_1.BaseClient {
     shelly;
     listenerus;
     listenerds;
+    listenererr;
+    /** Set in destroy() - start() must not continue for a destroyed client. */
+    stopped = false;
     constructor(adapter, objectHelper, eventEmitter, shelly, deviceId, ip, payload, description) {
         super('coap', adapter, objectHelper, eventEmitter);
         this.shelly = shelly;
@@ -134,6 +137,7 @@ class CoAPClient extends base_1.BaseClient {
         return this.deviceType;
     }
     destroy() {
+        this.stopped = true;
         super.destroy();
         this.adapter.log.debug(`[CoAP] Destroying`);
         if (this.listenerus) {
@@ -141,6 +145,9 @@ class CoAPClient extends base_1.BaseClient {
         }
         if (this.listenerds) {
             this.shelly.removeListener('device-connection-status', this.listenerds);
+        }
+        if (this.listenererr) {
+            this.shelly.removeListener('error', this.listenererr);
         }
     }
     /**
@@ -215,6 +222,12 @@ class CoAPClient extends base_1.BaseClient {
             await this.initDeviceFirmwareVersionFromState();
             await this.deleteOldStates();
             await this.createObjects();
+            // The client can be destroyed while the awaits above run (adapter stopped or
+            // IP changed) - starting polling and listeners now would leave them running untracked.
+            if (this.stopped) {
+                this.adapter.log.debug(`[CoAP] Start of ${this.getLogInfo()} aborted - client was destroyed`);
+                return;
+            }
             this.adapter
                 .deviceStatusUpdate(this.getDeviceId(), true) // Device online
                 .catch((e) => this.adapter.log.error(`[CoAP] deviceStatusUpdate failed: ${String(e)}`));
@@ -231,7 +244,7 @@ class CoAPClient extends base_1.BaseClient {
         }
     }
     listener() {
-        this.shelly.on('error', (err) => this.adapter.log.debug(`[CoAP] Listener - error handling data: ${String(err)}`));
+        this.shelly.on('error', (this.listenererr = (err) => this.adapter.log.debug(`[CoAP] Listener - error handling data: ${String(err)}`)));
         this.shelly.on('update-device-status', (this.listenerus = async (deviceId, payload) => {
             if (this.getOldDeviceInfo(deviceId) === this.getDeviceId()) {
                 // Device Mode information (new)
@@ -257,6 +270,8 @@ class CoAPServer extends base_1.BaseServer {
     clients;
     /** Device ids that matched a blacklist entry (cached). */
     blacklist;
+    /** The shared shelly-iot listener, created in listen(). */
+    shelly = null;
     constructor(adapter, objectHelper, eventEmitter) {
         super(adapter, objectHelper, eventEmitter);
         this.clients = {};
@@ -300,11 +315,16 @@ class CoAPServer extends base_1.BaseServer {
         }
         this.adapter.log.debug(`[CoAP Server] Starting shelly listener with options: ${JSON.stringify(options)}`);
         const shelly = new shelly_iot_1.default(options);
+        this.shelly = shelly;
         shelly.on('error', (err) => this.adapter.log.debug(`[CoAP Server] Error - handling data: ${String(err)}`));
         shelly.on('update-device-status', (deviceId, status) => {
             this.adapter.log.debug(`[CoAP Server] Status update received for ${deviceId}: ${JSON.stringify(status)}`);
             if (deviceId && typeof deviceId === 'string') {
                 shelly.getDeviceDescription(deviceId, (err, deviceId, description, ip) => {
+                    // the answer can arrive after destroy() - do not create clients anymore
+                    if (this.shelly !== shelly) {
+                        return;
+                    }
                     if (!err && deviceId && ip) {
                         this.adapter.log.debug(`[CoAP Server] Received device description for ${deviceId} (${ip}): ${JSON.stringify(description)}`);
                         // ip address of coap device changed
@@ -339,7 +359,26 @@ class CoAPServer extends base_1.BaseServer {
     destroy() {
         super.destroy();
         this.adapter.log.debug(`[CoAP Server] Destroying`);
-        // TODO: Disconnect all clients
+        for (const i in this.clients) {
+            this.clients[i].destroy();
+            delete this.clients[i];
+        }
+        if (this.shelly) {
+            // shelly-iot keeps one offline timer per known device and has no API to
+            // stop them - clear them here, otherwise they keep running after the adapter stopped.
+            const knownDevices = this.shelly.knownDevices ?? {};
+            for (const deviceId in knownDevices) {
+                if (knownDevices[deviceId]?.offlineTimer) {
+                    clearTimeout(knownDevices[deviceId].offlineTimer);
+                    knownDevices[deviceId].offlineTimer = null;
+                }
+                // shelly-iot has no API to cancel a pending /cit/d request. A retry of a device which
+                // is no longer known ends without sending anything ('device unknown').
+                delete knownDevices[deviceId];
+            }
+            this.shelly.stopListening();
+            this.shelly = null;
+        }
     }
 }
 exports.CoAPServer = CoAPServer;

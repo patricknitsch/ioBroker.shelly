@@ -115,7 +115,7 @@ const shellybutton1 = {
         common: {
             name: 'Wi-Fi status light',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.setting',
             read: true,
             write: true,
         },

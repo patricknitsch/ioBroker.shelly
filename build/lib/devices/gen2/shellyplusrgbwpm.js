@@ -86,7 +86,7 @@ const shellyplusrgbwpm = {
         common: {
             name: 'High Frequency',
             type: 'boolean',
-            role: 'state',
+            role: 'switch.setting',
             read: true,
             write: true,
             states: {
