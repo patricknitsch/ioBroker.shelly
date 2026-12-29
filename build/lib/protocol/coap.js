@@ -313,7 +313,7 @@ class CoAPServer extends base_1.BaseServer {
         if (this.adapter.config.coapbind && this.adapter.config.coapbind != '0.0.0.0') {
             options.multicastInterface = this.adapter.config.coapbind;
         }
-        this.adapter.log.debug(`[CoAP Server] Starting shelly listener with options: ${JSON.stringify(options)}`);
+        this.adapter.log.debug(`[CoAP Server] Starting shelly listener with options: ${JSON.stringify(options, (key, value) => (key === 'password' ? '***' : value))}`);
         const shelly = new shelly_iot_1.default(options);
         this.shelly = shelly;
         shelly.on('error', (err) => this.adapter.log.debug(`[CoAP Server] Error - handling data: ${String(err)}`));

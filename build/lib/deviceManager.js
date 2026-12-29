@@ -1409,6 +1409,7 @@ class ShellyDeviceManagement extends dm_utils_1.DeviceManagement {
         try {
             // Recursively removes the device object together with all channels and states below it
             await this.adapter.delObjectAsync(shortDeviceId, { recursive: true });
+            (0, shelly_helper_1.forgetApClients)(shortDeviceId);
         }
         catch (err) {
             this.adapter.log.error(`[DeviceManager] Could not delete device ${shortDeviceId}: ${err}`);
@@ -1741,6 +1742,7 @@ class ShellyDeviceManagement extends dm_utils_1.DeviceManagement {
         let pos = offset;
         let jumped = false;
         let savedPos = 0;
+        let partStart = offset;
         while (pos < buf.length) {
             const len = buf[pos];
             if (len === 0) {
@@ -1753,6 +1755,10 @@ class ShellyDeviceManagement extends dm_utils_1.DeviceManagement {
                 }
                 pos = ((len & 0x3f) << 8) | buf[pos + 1];
                 jumped = true;
+                if (pos >= partStart) {
+                    break; // a pointer must refer to a prior name (RFC 1035)
+                }
+                partStart = pos;
                 continue;
             }
             pos++;

@@ -35,7 +35,7 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.watervalve = void 0;
 const shellyHelperGen2 = __importStar(require("../gen2-helper"));
-const shellyHelperVirtual = __importStar(require("../virtual-helper"));
+const shellyHelperDynamic = __importStar(require("../dynamic-helper"));
 /**
  * SHELLY_??? / watervalve
  * Frankever Smart Water Valve FK-V02T
@@ -50,8 +50,8 @@ const shellyHelperVirtual = __importStar(require("../virtual-helper"));
 const watervalve = {};
 exports.watervalve = watervalve;
 shellyHelperGen2.addTemperatureSensor(watervalve, 100);
-shellyHelperVirtual.addBoolean(watervalve, 200, 'cr', {});
-shellyHelperVirtual.addButton(watervalve, 200, 'cw', {});
-shellyHelperVirtual.addButton(watervalve, 201, 'cw', {});
-shellyHelperVirtual.addNumber(watervalve, 200, 'crw', { unit: '%', min: 0, max: 100 });
+shellyHelperDynamic.addVirtualBoolean(watervalve, 200, 'cr', {});
+shellyHelperDynamic.addVirtualButton(watervalve, 200, 'cw', {});
+shellyHelperDynamic.addVirtualButton(watervalve, 201, 'cw', {});
+shellyHelperDynamic.addVirtualNumber(watervalve, 200, 'crw', { unit: '%', min: 0, max: 100 });
 //# sourceMappingURL=watervalve.js.map

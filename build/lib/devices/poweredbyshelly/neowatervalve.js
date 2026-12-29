@@ -34,7 +34,7 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.neowatervalve = void 0;
-const shellyHelperVirtual = __importStar(require("../virtual-helper"));
+const shellyHelperDynamic = __importStar(require("../dynamic-helper"));
 /**
  * SHELLY_??? / neowatervalve
  * Neo Smart Water Valve NAS-WV02W
@@ -49,11 +49,11 @@ const shellyHelperVirtual = __importStar(require("../virtual-helper"));
 const neowatervalve = {};
 exports.neowatervalve = neowatervalve;
 // boolean:200 - State (valve closed/open)
-shellyHelperVirtual.addBoolean(neowatervalve, 200, 'crw', {});
+shellyHelperDynamic.addVirtualBoolean(neowatervalve, 200, 'crw', {});
 // number:200 - Flow rate
-shellyHelperVirtual.addNumber(neowatervalve, 200, 'cr', { unit: 'm3/min', min: 0, max: 0.075 });
+shellyHelperDynamic.addVirtualNumber(neowatervalve, 200, 'cr', { unit: 'm3/min', min: 0, max: 0.075 });
 // number:201 - Water pressure
-shellyHelperVirtual.addNumber(neowatervalve, 201, 'cr', { unit: 'kPa', min: 0, max: 1350 });
+shellyHelperDynamic.addVirtualNumber(neowatervalve, 201, 'cr', { unit: 'kPa', min: 0, max: 1350 });
 // number:202 - Water temperature
-shellyHelperVirtual.addNumber(neowatervalve, 202, 'cr', { unit: '°C', min: -25, max: 80 });
+shellyHelperDynamic.addVirtualNumber(neowatervalve, 202, 'cr', { unit: '°C', min: -25, max: 80 });
 //# sourceMappingURL=neowatervalve.js.map

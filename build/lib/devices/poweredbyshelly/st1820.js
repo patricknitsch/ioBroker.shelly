@@ -35,7 +35,7 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.st1820 = void 0;
 // import * as shellyHelperGen2 from '../gen2-helper';
-const shellyHelperVirtual = __importStar(require("../virtual-helper"));
+const shellyHelperDynamic = __importStar(require("../dynamic-helper"));
 /**
  * SHELLY_PBS_ST_ST1820 / st1820
  * Shelly LinkedGo smartes Heizungsthermostat
@@ -47,10 +47,10 @@ const shellyHelperVirtual = __importStar(require("../virtual-helper"));
 // NOTE: This is only a temporary basic implemention to aid gathering more information
 const st1820 = {};
 exports.st1820 = st1820;
-shellyHelperVirtual.addBoolean(st1820, 200, 'crw', {}); // Anti-freeze
-shellyHelperVirtual.addBoolean(st1820, 201, 'crw', {}); // Child lock
-shellyHelperVirtual.addBoolean(st1820, 202, 'crw', {}); // Enable thermostat
-shellyHelperVirtual.addNumber(st1820, 200, 'cr', { unit: '%', min: 0, max: 100 }); // Current humidity
-shellyHelperVirtual.addNumber(st1820, 201, 'cr', { unit: 'C/F' }); // Current temperature
-shellyHelperVirtual.addNumber(st1820, 202, 'crw', { unit: 'C/F' }); // Target temperature
+shellyHelperDynamic.addVirtualBoolean(st1820, 200, 'crw', {}); // Anti-freeze
+shellyHelperDynamic.addVirtualBoolean(st1820, 201, 'crw', {}); // Child lock
+shellyHelperDynamic.addVirtualBoolean(st1820, 202, 'crw', {}); // Enable thermostat
+shellyHelperDynamic.addVirtualNumber(st1820, 200, 'cr', { unit: '%', min: 0, max: 100 }); // Current humidity
+shellyHelperDynamic.addVirtualNumber(st1820, 201, 'cr', { unit: 'C/F' }); // Current temperature
+shellyHelperDynamic.addVirtualNumber(st1820, 202, 'crw', { unit: 'C/F' }); // Target temperature
 //# sourceMappingURL=st1820.js.map

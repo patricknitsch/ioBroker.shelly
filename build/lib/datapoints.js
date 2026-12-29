@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.pollTime = exports.deviceTypes = exports.deviceKnowledgeBase = exports.deviceIcons = exports.deviceGroupMap = exports.deviceGen = exports.devices = void 0;
 exports.getAllDeviceDefinitions = getAllDeviceDefinitions;
 exports.getDeviceByClass = getDeviceByClass;
+exports.getDynamicComponents = getDynamicComponents;
 exports.getDeviceClassByType = getDeviceClassByType;
 exports.getDeviceGroupByClass = getDeviceGroupByClass;
 exports.getDeviceGen = getDeviceGen;
@@ -118,8 +119,16 @@ const shellyemminig4_1 = require("./devices/gen4/shellyemminig4");
 const shellyfloodg4_1 = require("./devices/gen4/shellyfloodg4");
 const shellyfloodsg4_1 = require("./devices/gen4/shellyfloodsg4");
 const shellyi4g4_1 = require("./devices/gen4/shellyi4g4");
+const shellyirctrlg4_1 = require("./devices/gen4/shellyirctrlg4");
 const shellypresence_1 = require("./devices/gen4/shellypresence");
 const shellypstripg4_1 = require("./devices/gen4/shellypstripg4");
+const shellynolubars_1 = require("./devices/gen4/shellynolubars");
+const shellynolufloor_1 = require("./devices/gen4/shellynolufloor");
+const shellynoluhexo_1 = require("./devices/gen4/shellynoluhexo");
+const shellynolumosaic_1 = require("./devices/gen4/shellynolumosaic");
+const shellyneonixg4_1 = require("./devices/gen4/shellyneonixg4");
+const shellyropixg4_1 = require("./devices/gen4/shellyropixg4");
+const shellynolutrigon_1 = require("./devices/gen4/shellynolutrigon");
 // Pwowered by Shelly
 const cury_1 = require("./devices/poweredbyshelly/cury");
 const hiluxds8_1 = require("./devices/poweredbyshelly/hiluxds8");
@@ -236,8 +245,16 @@ const devices = {
     shellyfloodg4: shellyfloodg4_1.shellyfloodg4,
     shellyfloodsg4: shellyfloodsg4_1.shellyfloodsg4,
     shellyi4g4: shellyi4g4_1.shellyi4g4,
+    shellyirctrlg4: shellyirctrlg4_1.shellyirctrlg4,
     shellypresence: shellypresence_1.shellypresence,
     shellypstripg4: shellypstripg4_1.shellypstripg4,
+    shellynolubars: shellynolubars_1.shellynolubars,
+    shellynolufloor: shellynolufloor_1.shellynolufloor,
+    shellynoluhexo: shellynoluhexo_1.shellynoluhexo,
+    shellynolumosaic: shellynolumosaic_1.shellynolumosaic,
+    shellyneonixg4: shellyneonixg4_1.shellyneonixg4,
+    shellyropixg4: shellyropixg4_1.shellyropixg4,
+    shellynolutrigon: shellynolutrigon_1.shellynolutrigon,
     // poweredbyshelly
     cury: cury_1.cury,
     hiluxds8: hiluxds8_1.hiluxds8,
@@ -249,6 +266,53 @@ const devices = {
     watervalve: watervalve_1.watervalve,
 };
 exports.devices = devices;
+/** Devices which support components that are created/deleted at runtime */
+const deviceDynamicComponents = {
+    shellyirctrlg4: shellyirctrlg4_1.shellyirctrlg4DynamicComponents,
+};
+function getDynamicComponents(deviceClass) {
+    return deviceDynamicComponents[deviceClass];
+}
+/**
+ * Adds the states of the dynamic components which exist on a device
+ *
+ * @param device definition to be extended
+ * @param deviceClass device class like shellyirctrlg4
+ * @param componentKeys keys as reported by the device, e.g. irdevice:200
+ */
+function addDynamicComponents(device, deviceClass, componentKeys) {
+    const definition = getDynamicComponents(deviceClass);
+    if (!definition) {
+        return;
+    }
+    // Persisted list, so the states survive a reconnect until the device has been asked again
+    device['Sys.dynamicComponents'] = {
+        mqtt: {},
+        common: {
+            name: 'Dynamic components',
+            type: 'string',
+            role: 'json',
+            read: true,
+            write: false,
+        },
+    };
+    device['Sys.refreshComponents'] = {
+        mqtt: {
+            local_cmd: self => self.refreshConfiguration(),
+        },
+        common: {
+            name: 'Refresh components',
+            type: 'boolean',
+            role: 'button',
+            read: false,
+            write: true,
+        },
+    };
+    for (const key of componentKeys) {
+        const [type, id] = key.split(':');
+        definition.components.find(component => component.type === type)?.add(device, Number(id));
+    }
+}
 const deviceGen = {
     // Gen 1
     shelly1: 1,
@@ -356,8 +420,16 @@ const deviceGen = {
     shellyfloodg4: 4,
     shellyfloodsg4: 4,
     shellyi4g4: 4,
+    shellyirctrlg4: 4,
     shellypresence: 4,
     shellypstripg4: 4,
+    shellynolubars: 4,
+    shellynolufloor: 4,
+    shellynoluhexo: 4,
+    shellynolumosaic: 4,
+    shellyneonixg4: 4,
+    shellyropixg4: 4,
+    shellynolutrigon: 4,
     // Powered by Shelly
     cury: 3,
     hiluxds8: 3,
@@ -477,8 +549,16 @@ const deviceGroupMap = {
     shellyfloodg4: 'sensor',
     shellyfloodsg4: 'sensor',
     shellyi4g4: 'input',
+    shellyirctrlg4: 'other',
     shellypresence: 'sensor',
     shellypstripg4: 'light',
+    shellynolubars: 'light',
+    shellynolufloor: 'light',
+    shellynoluhexo: 'light',
+    shellynolumosaic: 'light',
+    shellyneonixg4: 'light',
+    shellyropixg4: 'light',
+    shellynolutrigon: 'light',
     // Powered by Shelly
     cury: 'other',
     hiluxds8: 'light',
@@ -597,8 +677,16 @@ const deviceIcons = {
     shellyfloodg4: 'shellyfloodg4',
     shellyfloodsg4: 'shellyfloodsg4',
     shellyi4g4: 'shellyi4g4',
+    shellyirctrlg4: 'shellyirctrlg4',
     shellypresence: 'shellypresence',
     shellypstripg4: 'shellypstripg4',
+    shellynolubars: 'shellynolubars',
+    shellynolufloor: 'shellynolufloor',
+    shellynoluhexo: 'shellynoluhexo',
+    shellynolumosaic: 'shellynolumosaic',
+    shellyneonixg4: 'shellyneonixg4',
+    shellyropixg4: 'shellyropixg4',
+    shellynolutrigon: 'shellynolutrigon',
     // Powered by Shelly
     cury: 'cury',
     hiluxds8: 'hiluxds8',
@@ -718,8 +806,16 @@ const deviceKnowledgeBase = {
     shellyfloodg4: 'https://kb.shelly.cloud/knowledge-base/shelly-flood-gen4',
     shellyfloodsg4: 'https://kb.shelly.cloud/knowledge-base/shelly-flood-s-gen4',
     shellyi4g4: 'https://kb.shelly.cloud/knowledge-base/shelly-i4-gen4',
+    shellyirctrlg4: 'https://kb.shelly.cloud/knowledge-base/shelly-ir-controller-gen4',
     shellypresence: 'https://kb.shelly.cloud/knowledge-base/shelly-presence-gen4',
     shellypstripg4: 'https://kb.shelly.cloud/knowledge-base/shelly-power-strip-gen4',
+    shellynolubars: 'https://kb.shelly.cloud/knowledge-base/shelly-nolu-bars-gen4',
+    shellynolufloor: 'https://kb.shelly.cloud/knowledge-base/shelly-nolu-floor-gen4',
+    shellynoluhexo: 'https://kb.shelly.cloud/knowledge-base/shelly-nolu-hexo-gen4',
+    shellynolumosaic: 'https://kb.shelly.cloud/knowledge-base/shelly-nolu-mosaic-gen4',
+    shellyneonixg4: 'https://kb.shelly.cloud/knowledge-base/shelly-nolu-neonix-gen4',
+    shellyropixg4: 'https://kb.shelly.cloud/knowledge-base/shelly-nolu-ropix-gen4',
+    shellynolutrigon: 'https://kb.shelly.cloud/knowledge-base/shelly-nolu-trigon-gen4',
     // Powered by Shelly
     cury: 'https://kb.shelly.cloud/knowledge-base/cury',
     hiluxds8: undefined, // no knowledgebase entry exists
@@ -839,8 +935,16 @@ const deviceTypes = {
     shellyfloodg4: ['shellyfloodg4'],
     shellyfloodsg4: ['shellyfloodsg4'],
     shellyi4g4: ['shellyi4g4'],
+    shellyirctrlg4: ['shellyirctrlg4'],
     shellypresence: ['shellypresence'],
     shellypstripg4: ['shellypstripg4'],
+    shellynolubars: ['shellynolubars'],
+    shellynolufloor: ['shellynolufloor'],
+    shellynoluhexo: ['shellynoluhexo'],
+    shellynolumosaic: ['shellynolumosaic'],
+    shellyneonixg4: ['shellyneonixg4'],
+    shellyropixg4: ['shellyropixg4'],
+    shellynolutrigon: ['shellynolutrigon'],
     // Powered by Shelly
     cury: ['cury'],
     hiluxds8: ['hiluxds8'],
@@ -950,7 +1054,7 @@ function isSemverAtLeast(a, b) {
     }
     return aPat >= bPat;
 }
-function getDeviceByClass(deviceClass, protocol, mode, firmwareVersion) {
+function getDeviceByClass(deviceClass, protocol, mode, firmwareVersion, componentKeys = []) {
     if (!devices[deviceClass]) {
         return;
     }
@@ -968,6 +1072,7 @@ function getDeviceByClass(deviceClass, protocol, mode, firmwareVersion) {
         default:
             device = clone(Object.assign(Object.assign({}, default_1.defaultsgen1), devices[deviceClass]));
     }
+    addDynamicComponents(device, deviceClass, componentKeys);
     device = deleteNoDisplay(device, protocol, mode, firmwareVersion);
     return device;
 }

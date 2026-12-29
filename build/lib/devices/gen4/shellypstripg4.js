@@ -47,4 +47,5 @@ shellyHelperGen2.addSwitch(shellypstripg4, 0, true);
 shellyHelperGen2.addSwitch(shellypstripg4, 1, true);
 shellyHelperGen2.addSwitch(shellypstripg4, 2, true);
 shellyHelperGen2.addSwitch(shellypstripg4, 3, true);
+shellyHelperGen2.addPowerStripUI(shellypstripg4);
 //# sourceMappingURL=shellypstripg4.js.map
