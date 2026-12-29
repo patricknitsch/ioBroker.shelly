@@ -61,6 +61,14 @@ describe('Test Device Definitions', function () {
         });
     });
 
+    it('Every device has the state unreachable (and no state unreach)', function () {
+        runTestOnEachDevice((deviceClass, device) => {
+            expect(device, deviceClass).to.have.own.property('unreachable');
+            expect(device.unreachable.common.role, deviceClass).to.equal('indicator.maintenance.unreach');
+            expect(device, deviceClass).to.not.have.own.property('unreach');
+        });
+    });
+
     it('Protocol properties', function () {
         this.timeout(5000);
 
@@ -439,6 +447,7 @@ describe('Test Device Definitions', function () {
                         'state',
                         'value',
                         'value.battery',
+                        'value.blind',
                         'value.brightness',
                         'value.current',
                         'value.energy',
@@ -453,6 +462,7 @@ describe('Test Device Definitions', function () {
                         'value.interval',
                         'value.power',
                         'value.power.active',
+                        'value.power.apparent',
                         'value.power.consumed',
                         'value.power.produced',
                         'value.power.reactive',
@@ -467,6 +477,7 @@ describe('Test Device Definitions', function () {
                         'button',
                         'indicator',
                         'indicator.alarm.flood',
+                        'indicator.maintenance.unreach',
                         'indicator.reachable',
                         'sensor',
                         'sensor.alarm.fire',
@@ -478,6 +489,7 @@ describe('Test Device Definitions', function () {
                         'switch',
                         'switch.enable',
                         'switch.lock.window',
+                        'switch.setting',
                     ];
                 } else if (state.common.type === 'string') {
                     validRoles = [
@@ -485,6 +497,7 @@ describe('Test Device Definitions', function () {
                         'info.name',
                         'json',
                         'level.color.rgbw',
+                        'level.color.rgb',
                         'state',
                         'text',
                         'text.url',
@@ -507,6 +520,8 @@ describe('Test Device Definitions', function () {
                     'value.battery': ['%'],
                     'value.voltage': ['V'],
                     'value.power': ['W', 'kW', 'VA', 'kVA'],
+                    'value.power.apparent': ['VA', 'kVA'],
+                    'value.blind': ['%'],
                     'value.frequency': ['Hz'],
                     'value.power.consumption': ['Wh', 'Wmin', 'kWh'],
                     'value.power.reactive': ['VAR'],
@@ -756,6 +771,27 @@ describe('Test Device Registry Completeness', function () {
                 group,
                 `"${deviceClass}" in deviceGroupMap has invalid group "${group}"`,
             ).to.be.oneOf(validGroups);
+        }
+    });
+
+    it('Adds states for existing dynamic components only', function () {
+        const without = datapoints.getDeviceByClass('shellyirctrlg4', 'mqtt');
+        expect(Object.keys(without).filter(id => /^IR(Device|Code)/.test(id))).to.be.empty;
+
+        const device = datapoints.getDeviceByClass('shellyirctrlg4', 'mqtt', undefined, undefined, [
+            'irdevice:200',
+            'ircode:201',
+            'boolean:200',
+        ]);
+        expect(device).to.include.keys('IRDevice200.Name', 'IRCode201.Emit', 'Sys.dynamicComponents');
+        expect(without).to.include.keys('Sys.refreshComponents');
+        expect(Object.keys(device).filter(id => id.startsWith('Boolean'))).to.be.empty;
+
+        const i18n = require('../src/i18n/en.json');
+        for (const [id, state] of Object.entries(device)) {
+            if (typeof state.common.name === 'string') {
+                expect(i18n, id).to.have.property(state.common.name);
+            }
         }
     });
 });

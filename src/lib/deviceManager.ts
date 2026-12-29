@@ -24,7 +24,8 @@ import * as path from 'node:path';
 import * as datapoints from './datapoints';
 import type { ShellyAdapter } from '../main';
 import { bleGatewayScriptVersion } from './ble-gateway-script';
-import { parseHostnameWithPort } from './shelly-helper';
+import { getBrokerUrl } from './protocol/mqtt-topics';
+import { forgetApClients, parseHostnameWithPort } from './shelly-helper';
 import type { ShellyAdapterConfig } from './types';
 
 /**
@@ -1627,6 +1628,7 @@ export default class ShellyDeviceManagement extends DeviceManagement<ShellyAdapt
         try {
             // Recursively removes the device object together with all channels and states below it
             await this.adapter.delObjectAsync(shortDeviceId, { recursive: true });
+            forgetApClients(shortDeviceId);
         } catch (err) {
             this.adapter.log.error(`[DeviceManager] Could not delete device ${shortDeviceId}: ${err}`);
             await context.showMessage(I18n.getTranslatedObject('Could not delete device: %s', String(err)));
@@ -2038,6 +2040,7 @@ export default class ShellyDeviceManagement extends DeviceManagement<ShellyAdapt
         let pos = offset;
         let jumped = false;
         let savedPos = 0;
+        let partStart = offset;
 
         while (pos < buf.length) {
             const len = buf[pos];
@@ -2051,6 +2054,10 @@ export default class ShellyDeviceManagement extends DeviceManagement<ShellyAdapt
                 }
                 pos = ((len & 0x3f) << 8) | buf[pos + 1];
                 jumped = true;
+                if (pos >= partStart) {
+                    break; // a pointer must refer to a prior name (RFC 1035)
+                }
+                partStart = pos;
                 continue;
             }
             pos++;
@@ -2274,19 +2281,29 @@ export default class ShellyDeviceManagement extends DeviceManagement<ShellyAdapt
         devices: { name: string; ip: string; customName: string }[],
         context: ActionContext,
     ): Promise<void> {
-        const mqttPort = this.config.port || 1882;
         const mqttUser = this.config.mqttusername || '';
         const mqttPass = this.config.mqttpassword || '';
         const httpPass = this.config.httppassword || '';
-        const localIp = this.getLocalIp(devices[0].ip);
         const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-        if (!localIp) {
-            await context.showMessage(I18n.getTranslatedObject('Could not determine local IP address'));
-            return;
+        let mqttServer: string;
+        if (this.config.mqttMode === 'client') {
+            // The devices have to connect to the external broker
+            const brokerServer = this.getExternalBrokerServer();
+            if (!brokerServer) {
+                await context.showMessage(I18n.getTranslatedObject('External MQTT broker host is not configured'));
+                return;
+            }
+            mqttServer = brokerServer;
+        } else {
+            const mqttPort = this.config.port || 1882;
+            const localIp = this.getLocalIp(devices[0].ip);
+            if (!localIp) {
+                await context.showMessage(I18n.getTranslatedObject('Could not determine local IP address'));
+                return;
+            }
+            mqttServer = `${localIp}:${mqttPort}`;
         }
-
-        const mqttServer = `${localIp}:${mqttPort}`;
 
         // Collect existing device IDs to detect MQTT ID conflicts
         const usedMqttIds = new Set<string>();
@@ -2472,6 +2489,7 @@ export default class ShellyDeviceManagement extends DeviceManagement<ShellyAdapt
                 customName,
                 mqttId,
                 auth,
+                deviceId,
             );
         } else {
             needsRestart = await this.provisionGen1(
@@ -2574,12 +2592,21 @@ export default class ShellyDeviceManagement extends DeviceManagement<ShellyAdapt
         deviceName: string,
         mqttId: string | undefined,
         auth?: { user: string; pass: string },
+        deviceId?: string,
     ): Promise<boolean> {
         let restartRequired = false;
 
+        // External broker: the topic prefix gets the configured folder (e.g. shelly/<id>), so the device
+        // publishes below the topics the adapter subscribes to and which the broker ACL allows
+        let topicPrefix = mqttId;
+        const topicFolder = this.getExternalTopicFolder();
+        if (topicFolder && (mqttId || deviceId)) {
+            topicPrefix = `${topicFolder}/${mqttId || deviceId?.toLowerCase()}`;
+        }
+
         // Configure MQTT
         this.adapter.log.info(
-            `[DeviceManager] ${ip}: Setting MQTT config (server=${mqttServer}, prefix=${mqttId || 'default'})`,
+            `[DeviceManager] ${ip}: Setting MQTT config (server=${mqttServer}, prefix=${topicPrefix || 'default'})`,
         );
         const mqttConfig: Record<string, unknown> = {
             enable: true,
@@ -2589,8 +2616,10 @@ export default class ShellyDeviceManagement extends DeviceManagement<ShellyAdapt
             rpc_ntf: true,
             status_ntf: true,
         };
+        if (topicPrefix) {
+            mqttConfig.topic_prefix = topicPrefix;
+        }
         if (mqttId) {
-            mqttConfig.topic_prefix = mqttId;
             mqttConfig.client_id = mqttId;
         }
         const mqttResult = await this.httpPost(
@@ -2625,6 +2654,33 @@ export default class ShellyDeviceManagement extends DeviceManagement<ShellyAdapt
 
         this.adapter.log.info(`[DeviceManager] ${ip}: Provisioning complete (restart_required=${restartRequired})`);
         return restartRequired;
+    }
+
+    /**
+     * Folder in front of the topic prefix of devices provisioned for the external broker (e.g. `shelly`),
+     * '' for the internal broker or if no folder is configured
+     */
+    private getExternalTopicFolder(): string {
+        if (this.config.mqttMode !== 'client') {
+            return '';
+        }
+        const folder = this.config.mqttClientTopicFolder ?? 'shelly';
+        return String(folder)
+            .trim()
+            .replace(/^\/+|\/+$/g, '')
+            .replace(/[^a-zA-Z0-9_-]/g, '_');
+    }
+
+    /**
+     * `host:port` of the external MQTT broker, as it has to be configured on the devices
+     */
+    private getExternalBrokerServer(): string | undefined {
+        try {
+            const brokerUrl = getBrokerUrl(this.config.mqttClientHost, this.config.mqttClientPort);
+            return brokerUrl ? new URL(brokerUrl).host : undefined;
+        } catch {
+            return undefined;
+        }
     }
 
     private getLocalIp(targetIp: string): string | undefined {
